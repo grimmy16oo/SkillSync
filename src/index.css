@@ -327,8 +327,8 @@ button:focus-visible { outline: 2px solid #b9a5ff; outline-offset: 4px; }
 /* Reference inspired sign in and registration screens */
 .auth-page { min-height: 100svh; display: block; padding: clamp(28px,3.5vw,70px) clamp(24px,4.3vw,88px) 34px; overflow-x: hidden; color: #f2f0fb; background: radial-gradient(ellipse 55% 55% at 37% 6%,rgba(105,74,214,.42),transparent 75%),radial-gradient(ellipse 46% 47% at 0% 100%,rgba(53,143,131,.22),transparent 76%),radial-gradient(ellipse 34% 40% at 100% 100%,rgba(105,74,214,.2),transparent 78%),#090a13; }
 .auth-brand-top { display: inline-flex; align-items: center; gap: 13px; padding: 0; border: 0; background: none; color: #f5f3fd; cursor: pointer; }
-.auth-brand-mark { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 17px; background: linear-gradient(135deg,#7960f5,#59c6bd); color: white; }
-.auth-brand-top strong { font-size: 30px; letter-spacing: -.055em; }
+.auth-brand-mark { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 0; background: transparent; color: #9b83ff; }
+.auth-brand-top strong { font-size: 34px; letter-spacing: -.055em; }
 .auth-layout { width: min(100%,1840px); min-height: calc(100svh - 145px); margin: 36px auto 0; display: grid; grid-template-columns: minmax(0,1.18fr) minmax(470px,.82fr); align-items: center; gap: clamp(50px,7.5vw,150px); }
 .auth-promo { min-width: 0; padding: 20px 0; }
 .auth-eyebrow { margin: 0 0 25px; color: #9ce3d5; font-size: 16px; font-weight: 800; letter-spacing: .075em; }
@@ -841,3 +841,11 @@ img,video,canvas { max-width: 100%; }
 .post-related-links a { color: #b9a5ff; }
 .auth-bio-input { width: 100%; min-height: 94px; padding: 13px 16px; border: 1px solid rgba(255,255,255,.1); border-radius: 16px; outline: 0; background: rgba(255,255,255,.045); color: #f0eef8; font: inherit; font-size: 15px; resize: vertical; }
 .auth-bio-input:focus { border-color: rgba(151,127,255,.72); box-shadow: 0 0 0 3px rgba(124,92,245,.12); }
+
+.signup-avatar-picker { position: relative; display: flex; align-items: center; gap: 14px; min-height: 84px; padding: 12px 15px; overflow: hidden; border: 1px dashed rgba(185,165,255,.3); border-radius: 16px; background: rgba(255,255,255,.035); color: #c4bed8; cursor: pointer; }
+.signup-avatar-picker > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.signup-avatar-preview { width: 58px; height: 58px; flex: none; display: grid; place-items: center; overflow: hidden; border: 1px solid rgba(185,165,255,.3); border-radius: 50%; background: rgba(124,92,245,.12); color: #b9a5ff; }
+.signup-avatar-preview img { width: 100%; height: 100%; object-fit: cover; }
+.signup-avatar-action { display: grid; grid-template-columns: 18px 1fr; align-items: center; gap: 4px 8px; font-size: 14px; }
+.signup-avatar-action small { grid-column: 2; color: #9693ad; font-size: 11px; font-weight: 400; }
+.profile-photo img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }

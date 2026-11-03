@@ -1,14 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   Building2,
   Code2,
+  ImagePlus,
   Eye,
   EyeOff,
   LockKeyhole,
+  Layers3,
   Mail,
-  RefreshCw,
   UsersRound,
   UserRound,
 } from "lucide-react";
@@ -23,9 +24,17 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
   const [fullName, setFullName] = useState("");
   const [institution, setInstitution] = useState("");
   const [bio, setBio] = useState("");
-  const [dateOfBirth, setDateOfBirth] = useState("");
-  const [skills, setSkills] = useState("");
+  const [skillsOffering, setSkillsOffering] = useState("");
+  const [skillsLearning, setSkillsLearning] = useState("");
+  const [avatarFile, setAvatarFile] = useState(null);
+  const [avatarPreview, setAvatarPreview] = useState("");
   const [roleChoice, setRoleChoice] = useState("learner");
+  useEffect(() => {
+    if (!avatarFile) { setAvatarPreview(""); return undefined; }
+    const url = URL.createObjectURL(avatarFile);
+    setAvatarPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [avatarFile]);
   return (
     <main className={`auth-page ${isSignup ? "signup-mode" : "login-mode"}`}>
       <button
@@ -34,7 +43,7 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
         aria-label="SkillSync home"
       >
         <span className="auth-brand-mark">
-          <RefreshCw size={22} />
+          <Layers3 size={36} strokeWidth={1.9} />
         </span>
         <strong>SkillSync</strong>
       </button>
@@ -87,21 +96,7 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
                 Swap skills with classmates across your university. One hour of
                 Python for one hour of React, no fees, just peers.
               </p>
-              <div className="auth-social-proof">
-                <article className="learner-proof">
-                  <span className="proof-avatar"><UserRound size={19} /></span>
-                  <div>
-                    <strong>Member profile</strong>
-                    <small>Name, email, institution and bio</small>
-                    <span className="offer-tag">PROFILE</span>
-                  </div>
-                </article>
-                <article className="active-proof">
-                  <strong>CONNECTED DATA</strong>
-                  <b>Posts</b>
-                  <small>Skills, roles, posts and attachments</small>
-                </article>
-              </div>            </>
+            </>
           )}
         </section>
         <section className="auth-card" aria-labelledby="auth-title">
@@ -141,8 +136,9 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
                   institution,
                   roleChoice,
                   bio,
-                  dateOfBirth,
-                  skills,
+                  skillsOffering,
+                  skillsLearning,
+                  avatarFile,
                 });
                 if (result?.message) setMessage(result.message);
               } catch (error) {
@@ -164,7 +160,7 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
                       onChange={(event) => setFullName(event.target.value)}
                       autoComplete="name"
                       type="text"
-                      placeholder="Susmita Das"
+                      placeholder="e.g. Alex Morgan"
                       required
                     />
                   </span>
@@ -175,10 +171,6 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
                     <Building2 size={18} />
                     <input value={institution} onChange={(event) => setInstitution(event.target.value)} autoComplete="organization" placeholder="Your university" required />
                   </span>
-                </label>
-                <label className="field-label">
-                  Date of birth
-                  <span className="input-wrap"><input value={dateOfBirth} onChange={event => setDateOfBirth(event.target.value)} type="date" autoComplete="bday" required /></span>
                 </label>
                 <label className="field-label">
                   I want to join as
@@ -192,11 +184,31 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
                   </span>
                 </label>
               </div>
-              <label className="field-label">Skills
-                <span className="input-wrap"><input value={skills} onChange={event => setSkills(event.target.value)} placeholder="e.g. Python, UI design, public speaking" required /></span>
+              <label className="field-label">Skills I’m offering
+                <span className="input-wrap"><input value={skillsOffering} onChange={event => setSkillsOffering(event.target.value)} placeholder="e.g. Python, UI design" /></span>
+              </label>
+              <label className="field-label">Skills I’m learning
+                <span className="input-wrap"><input value={skillsLearning} onChange={event => setSkillsLearning(event.target.value)} placeholder="e.g. React, public speaking" /></span>
               </label>
               <label className="field-label">Bio
                 <textarea className="auth-bio-input" value={bio} onChange={event => setBio(event.target.value)} rows={3} maxLength={1000} placeholder="Tell the community a little about yourself" required />
+              </label>
+              <label className="field-label">Profile photo
+                <span className="signup-avatar-picker">
+                  <span className="signup-avatar-preview">{avatarPreview ? <img src={avatarPreview} alt="Profile photo preview" /> : <UserRound size={29} />}</span>
+                  <span className="signup-avatar-action"><ImagePlus size={17} />{avatarFile ? "Choose a different photo" : "Upload a profile photo"}<small>JPEG, PNG, or WebP · Up to 5 MiB</small></span>
+                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={event => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    if (!new Set(["image/jpeg", "image/png", "image/webp"]).has(file.type) || file.size > 5 * 1024 * 1024) {
+                      setMessage("Choose a JPEG, PNG, or WebP image up to 5 MiB.");
+                      event.target.value = "";
+                      return;
+                    }
+                    setMessage("");
+                    setAvatarFile(file);
+                  }} />
+                </span>
               </label>
               </>
             )}

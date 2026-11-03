@@ -13,6 +13,24 @@ import { supabase } from './lib/supabase.js'
 import { getUserName } from './app/userProfile.js'
 import { addProfileSkill as insertProfileSkill, createCatalogSkill, loadSkillData, removeProfileSkill as deleteProfileSkill } from './lib/skillService.js'
 
+const PROFILE_PHOTO_BUCKET = 'profile-photos'
+
+async function uploadProfilePhoto(user, file) {
+  const extension = file.name.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '') || 'img'
+  const path = `${user.id}/${crypto.randomUUID()}.${extension}`
+  const { error: uploadError } = await supabase.storage.from(PROFILE_PHOTO_BUCKET).upload(path, file, {
+    upsert: false,
+    contentType: file.type,
+  })
+  if (uploadError) throw uploadError
+  const { data: { publicUrl } } = supabase.storage.from(PROFILE_PHOTO_BUCKET).getPublicUrl(path)
+  const { data, error } = await supabase.auth.updateUser({
+    data: { ...user.user_metadata, avatar_url: publicUrl },
+  })
+  if (error) throw error
+  return data.user
+}
+
 function App() {
   const [authMode, setAuthMode] = useState(null)
   const [page, setPageState] = useState(readPageFromLocation)
@@ -25,6 +43,8 @@ function App() {
   const [startPost, setStartPost] = useState(false)
   const [startPostRole, setStartPostRole] = useState('')
   const onboardingSynced = useRef(new Set())
+  const pendingSignupPhoto = useRef(null)
+  const photoUploadStarted = useRef(new Set())
 
   useEffect(() => {
     if (!supabase) {
@@ -59,6 +79,16 @@ function App() {
   }, [])
 
   useEffect(() => {
+    if (!user?.id || !pendingSignupPhoto.current || photoUploadStarted.current.has(user.id)) return undefined
+    photoUploadStarted.current.add(user.id)
+    uploadProfilePhoto(user, pendingSignupPhoto.current)
+      .then(updatedUser => setUser(updatedUser))
+      .catch(error => console.error('Unable to upload the signup profile photo:', error.message))
+      .finally(() => { pendingSignupPhoto.current = null })
+    return undefined
+  }, [user])
+
+  useEffect(() => {
     if (!user?.id) return undefined
     let alive = true
     loadSkillData(user.id).then(data => {
@@ -74,7 +104,7 @@ function App() {
   useEffect(() => {
     if (!user?.id || !supabase || onboardingSynced.current.has(user.id)) return undefined
     const metadata = user.user_metadata || {}
-    if (!metadata.role_choice && !metadata.skills?.length) return undefined
+    if (!metadata.role_choice && !metadata.skills_offering?.length && !metadata.skills_learning?.length) return undefined
     let active = true
     const syncSignupChoices = async () => {
       try {
@@ -82,6 +112,8 @@ function App() {
         const wantedRoles = metadata.role_choice === 'both'
           ? ['learner', 'instructor']
           : metadata.role_choice ? [metadata.role_choice] : []
+        if (metadata.skills_offering?.length && !wantedRoles.includes('instructor')) wantedRoles.push('instructor')
+        if (metadata.skills_learning?.length && !wantedRoles.includes('learner')) wantedRoles.push('learner')
         for (const role of wantedRoles) {
           if (!current.roles.includes(role)) {
             const { error } = await supabase.from('user_roles').insert({ user_id: user.id, role })
@@ -89,29 +121,19 @@ function App() {
           }
         }
         current = await loadSkillData(user.id)
-        const skillTypes = metadata.role_choice === 'instructor'
-          ? ['offering']
-          : metadata.role_choice === 'both' ? ['learning', 'offering'] : ['learning']
-        for (const skillName of metadata.skills || []) {
+        for (const [skillType, skillNames] of [
+          ['offering', metadata.skills_offering || []],
+          ['learning', metadata.skills_learning || []],
+        ]) for (const skillName of skillNames) {
           const skill = await createCatalogSkill(skillName)
-          for (const skillType of skillTypes) {
-            if (!current.profileSkills.some(item => item.skill_id === skill.skill_id && item.skill_type === skillType)) {
-              await insertProfileSkill(user.id, skill.skill_id, skillType)
-            }
+          if (!current.profileSkills.some(item => item.skill_id === skill.skill_id && item.skill_type === skillType)) {
+            await insertProfileSkill(user.id, skill.skill_id, skillType)
           }
-        }
-        if (metadata.date_of_birth) {
-          const { error } = await supabase.from('profiles').update({ date_of_birth: metadata.date_of_birth }).eq('user_id', user.id)
-          if (error) throw error
         }
         current = await loadSkillData(user.id)
         if (active) {
           setSkillData(current)
           onboardingSynced.current.add(user.id)
-          if (metadata.date_of_birth) {
-            const { error } = await supabase.auth.updateUser({ data: { ...metadata, date_of_birth: null } })
-            if (error) console.error('Unable to clear temporary signup date metadata:', error.message)
-          }
         }
       } catch (error) {
         console.error('Unable to apply signup profile choices:', error.message)
@@ -124,7 +146,7 @@ function App() {
   useEffect(() => {
     if (!user?.id || !supabase) return undefined
     let alive = true
-    supabase.from('profiles').select('user_id,full_name,institution,bio,date_of_birth').eq('user_id', user.id).maybeSingle()
+    supabase.from('profiles').select('user_id,full_name,institution,bio').eq('user_id', user.id).maybeSingle()
       .then(({ data, error }) => {
         if (!alive) return
         if (error) setProfileLoadError(error.message)
@@ -133,8 +155,9 @@ function App() {
     return () => { alive = false }
   }, [user?.id])
 
-  const authenticate = async ({ mode, email, password, fullName, institution, roleChoice, bio, dateOfBirth, skills }) => {
+  const authenticate = async ({ mode, email, password, fullName, institution, roleChoice, bio, skillsOffering, skillsLearning, avatarFile }) => {
     if (!supabase) throw new Error('Sign-in is temporarily unavailable. Please try again later.')
+    pendingSignupPhoto.current = mode === 'signup' ? avatarFile || null : null
     const response = mode === 'signup'
       ? await supabase.auth.signUp({
           email,
@@ -144,12 +167,15 @@ function App() {
             institution,
             role_choice: roleChoice,
             bio,
-            date_of_birth: dateOfBirth,
-            skills: [...new Map(skills.split(',').map(skill => skill.trim()).filter(Boolean).map(skill => [skill.toLocaleLowerCase(), skill])).values()],
+            skills_offering: [...new Map(skillsOffering.split(',').map(skill => skill.trim()).filter(Boolean).map(skill => [skill.toLocaleLowerCase(), skill])).values()],
+            skills_learning: [...new Map(skillsLearning.split(',').map(skill => skill.trim()).filter(Boolean).map(skill => [skill.toLocaleLowerCase(), skill])).values()],
           } },
         })
       : await supabase.auth.signInWithPassword({ email, password })
-    if (response.error) throw response.error
+    if (response.error) {
+      pendingSignupPhoto.current = null
+      throw response.error
+    }
     if (mode === 'signup' && !response.data.session) {
       return { message: 'Check your email for a confirmation link to finish creating your account.' }
     }
@@ -172,10 +198,9 @@ function App() {
       full_name: profile.name,
       institution: profile.institution,
       bio: profile.bio,
-      date_of_birth: profile.dateOfBirth,
     }).eq('user_id', user.id)
     if (profileError) throw profileError
-    setProfileData({ user_id: user.id, full_name: profile.name, institution: profile.institution, bio: profile.bio, date_of_birth: profile.dateOfBirth })
+    setProfileData({ user_id: user.id, full_name: profile.name, institution: profile.institution, bio: profile.bio })
     const { data, error } = await supabase.auth.updateUser({
       data: {
         ...user.user_metadata,
