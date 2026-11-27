@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { getUserInitials } from "../app/userProfile.js";
+import { supabase } from "../lib/supabase.js";
 function MyTeachingPage({
   onBack,
   onDiscover,
@@ -24,9 +25,37 @@ function MyTeachingPage({
   userName,
   onProfile,
   onCreateCoursePost,
+  onEditCoursePost,
+  user,
 }) {
   const [notice, setNotice] = useState("");
   const [manageCourse, setManageCourse] = useState(null);
+  const [coursePosts, setCoursePosts] = useState([]);
+  const [postAttachments, setPostAttachments] = useState([]);
+  const [postsLoading, setPostsLoading] = useState(true);
+  const [postsError, setPostsError] = useState("");
+  useEffect(() => {
+    let active = true;
+    async function loadCoursePosts() {
+      if (!user || !supabase) { setCoursePosts([]); setPostsLoading(false); return; }
+      const { data, error } = await supabase.from("posts").select("post_id,course_title,description,certification,status,created_at")
+        .eq("user_id", user.id).eq("posting_role", "instructor").eq("status", "published").order("created_at", { ascending: false });
+      if (!active) return;
+      if (error) setPostsError(`Couldn't load your course posts: ${error.message}`);
+      const posts = data || [];
+      setCoursePosts(posts);
+      const postIds = posts.map(post => post.post_id);
+      if (postIds.length) {
+        const { data: attachmentRows, error: attachmentError } = await supabase.from("attachments").select("attachment_id,post_id,original_name,kind,url").in("post_id", postIds);
+        if (!active) return;
+        if (attachmentError) setPostsError(`Posts loaded, but attachments couldn't be listed: ${attachmentError.message}`);
+        setPostAttachments(attachmentRows || []);
+      } else setPostAttachments([]);
+      setPostsLoading(false);
+    }
+    loadCoursePosts();
+    return () => { active = false; };
+  }, [user]);
   const pendingCount = courses.reduce(
     (total, course) => total + course.pending,
     0,
@@ -103,6 +132,47 @@ function MyTeachingPage({
               <X size={15} />
             </button>
           </p>
+        )}
+        {postsError && <p className="posts-error" role="alert">{postsError}</p>}
+        <h2 className="your-courses-title">
+          Your course posts{!postsLoading && ` (${coursePosts.length})`}
+        </h2>
+        {postsLoading ? <p className="posts-empty">Loading your posts…</p> : coursePosts.length === 0 ? (
+          <section className="posts-empty"><BookOpen size={27} /><h2>No course posts yet</h2><p>Create a course post to publish it in Discover and manage it here.</p></section>
+        ) : (
+          <section className="posts-list" aria-label="Your course posts">
+            {coursePosts.map(post => {
+              const files = postAttachments.filter(file => file.post_id === post.post_id);
+              return (
+                <article className="skill-post-card" key={post.post_id}>
+                  <header>
+                    <div>
+                      <strong>{post.course_title || "Instructor post"}</strong>
+                      <span>Created {new Date(post.created_at).toLocaleDateString()}</span>
+                    </div>
+                    <div className="posts-meta">
+                      <span>Instructor</span>
+                      <span className={`post-status status-${post.status}`}>{post.status}</span>
+                    </div>
+                  </header>
+                  <p className="skill-post-description">{post.description}</p>
+                  {post.certification && (
+                    <p className="skill-post-description"><strong>Certification or content:</strong> {post.certification}</p>
+                  )}
+                  {files.length > 0 && (
+                    <ul className="post-attachments">
+                      {files.map(file => (
+                        <li key={file.attachment_id}>
+                          <span>{file.kind === "link" ? file.url : file.original_name}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <footer><button onClick={() => onEditCoursePost(post.post_id)}>Edit post</button></footer>
+                </article>
+              );
+            })}
+          </section>
         )}
         <section className="teaching-stats">
           <article>

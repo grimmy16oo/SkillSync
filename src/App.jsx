@@ -31,6 +31,7 @@ function App() {
   const [skillData, setSkillData] = useState({ catalog: [], profileSkills: [], roles: [] })
   const [skillLoadError, setSkillLoadError] = useState('')
   const [startCoursePost, setStartCoursePost] = useState(false)
+  const [editCoursePostId, setEditCoursePostId] = useState(null)
 
   useEffect(() => {
     if (!supabase) {
@@ -213,11 +214,11 @@ function App() {
   if (page === 'home') return <HomePage onAuth={setAuthMode} onExplore={() => setPage('discover')} onOffer={() => setPage('teaching')} onClassroom={() => { setClassroomTab('Meetings'); setPage('classroom') }} />
 
   const pageContent = page === 'discover'
-    ? <DiscoverPage user={user} sessionReady={sessionReady} startCoursePost={startCoursePost} onComposerOpened={() => setStartCoursePost(false)} onLogin={() => setAuthMode('login')} onSignup={() => setAuthMode('signup')} userName={getUserName(user)} skillCatalog={skillData.catalog} profileSkills={skillData.profileSkills} skillRoles={skillData.roles} skillLoadError={skillLoadError} onCreateSkill={createProfileSkill} onAddSkill={(skillId, role) => changeProfileSkill(skillId, role, 'add')} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onOffer={() => setPage('teaching')} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} onRequest={sendCourseRequest} requestedCourseTitles={sentCourseRequests.map(request => request.title)} />
+    ? <DiscoverPage user={user} sessionReady={sessionReady} startCoursePost={startCoursePost} editPostId={editCoursePostId} onComposerOpened={() => { setStartCoursePost(false); setEditCoursePostId(null) }} onLogin={() => setAuthMode('login')} onSignup={() => setAuthMode('signup')} userName={getUserName(user)} skillCatalog={skillData.catalog} profileSkills={skillData.profileSkills} skillRoles={skillData.roles} skillLoadError={skillLoadError} onCreateSkill={createProfileSkill} onAddSkill={(skillId, role) => changeProfileSkill(skillId, role, 'add')} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onOffer={() => setPage('teaching')} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} onRequest={sendCourseRequest} requestedCourseTitles={sentCourseRequests.map(request => request.title)} />
     : page === 'learning'
       ? <MyLearningPage userName={getUserName(user)} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onDiscover={() => setPage('discover')} onOffer={() => setPage('teaching')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} onClassroom={() => setPage('classroom')} />
       : page === 'teaching'
-        ? <MyTeachingPage userName={getUserName(user)} onProfile={() => setPage('profile')} onCreateCoursePost={() => { setStartCoursePost(true); setPage('discover') }} onBack={() => setPage('home')} onDiscover={() => setPage('discover')} onLearning={() => setPage('learning')} onOffer={() => setPage('teaching')} onRequests={() => setPage('requests')} onUpdateRequest={updateRequest} courses={teachingCourses} setCourses={setTeachingCourses} />
+        ? <MyTeachingPage user={user} userName={getUserName(user)} onProfile={() => setPage('profile')} onCreateCoursePost={() => { setStartCoursePost(true); setPage('discover') }} onEditCoursePost={postId => { setEditCoursePostId(postId); setPage('discover') }} onBack={() => setPage('home')} onDiscover={() => setPage('discover')} onLearning={() => setPage('learning')} onOffer={() => setPage('teaching')} onRequests={() => setPage('requests')} onUpdateRequest={updateRequest} courses={teachingCourses} setCourses={setTeachingCourses} />
         : page === 'requests'
           ? <RequestsPage userName={getUserName(user)} onHome={() => setPage('home')} onDiscover={() => setPage('discover')} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onNotifications={() => setPage('notifications')} onProfile={() => setPage('profile')} onOffer={() => setPage('teaching')} sentRequests={sentCourseRequests} requestBuckets={requestBuckets} onUpdateRequest={updateRequest} />
           : page === 'classroom'
