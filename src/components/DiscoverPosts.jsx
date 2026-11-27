@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, Archive, ArrowDownToLine, FileText, Plus, Save, Send, Trash2, Upload, UserRound, X } from "lucide-react";
+import { AlertCircle, Archive, ArrowDownToLine, FileText, Plus, Send, Trash2, Upload, UserRound, X } from "lucide-react";
 import { supabase } from "../lib/supabase.js";
 import { getUserInitials, getUserName } from "../app/userProfile.js";
 
@@ -42,20 +42,22 @@ function DiscoverPosts({ searchQuery = "", user, sessionReady, startPost, startP
   const [editorOpen, setEditorOpen] = useState(startPost);
   const [editingPostId, setEditingPostId] = useState(null);
   const [postingRole, setPostingRole] = useState(startPostRole || "");
-  const [postTitle, setPostTitle] = useState("");
   const [courseName, setCourseName] = useState("");
   const [description, setDescription] = useState("");
-  const [certificationContent, setCertificationContent] = useState("");
-  const [relatedLinks, setRelatedLinks] = useState("");
+  const [whatYouWillLearn, setWhatYouWillLearn] = useState("");
+  const [duration, setDuration] = useState("");
+  const [prerequisite, setPrerequisite] = useState("");
+  const [language, setLanguage] = useState("");
   const [files, setFiles] = useState([]);
   const [saving, setSaving] = useState(false);
   const [interestedPostIds, setInterestedPostIds] = useState(() => new Set());
   const [profilePreview, setProfilePreview] = useState(null);
+  const [showMine, setShowMine] = useState(false);
 
   const loadPosts = useCallback(async () => {
     if (!user || !supabase) return;
     const postsQuery = supabase.from("posts").select("*")
-      .eq("user_id", user.id)
+      .or(`status.eq.published,user_id.eq.${user.id}`)
       .order("created_at", { ascending: false });
     const [roleResult, postResult] = await Promise.all([
       supabase.from("user_roles").select("role").eq("user_id", user.id),
@@ -94,7 +96,10 @@ function DiscoverPosts({ searchQuery = "", user, sessionReady, startPost, startP
     return () => { active = false; };
   }, [sessionReady, user, loadPosts]);
 
-  const visiblePosts = posts.filter(post => post.user_id === user?.id);
+  const myPosts = posts.filter(post => post.user_id === user?.id);
+  const visiblePosts = showMine
+    ? myPosts
+    : posts.filter(post => post.status === "published" && post.posting_role === "instructor");
   const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
   const filteredPosts = visiblePosts.filter(post => {
     if (!normalizedSearch) return true;
@@ -112,25 +117,17 @@ function DiscoverPosts({ searchQuery = "", user, sessionReady, startPost, startP
     }
     setEditingPostId(null);
     setPostingRole("instructor");
-    setPostTitle(""); setCourseName(""); setDescription(""); setCertificationContent(""); setRelatedLinks(""); setFiles([]); setError(""); setNotice(""); setEditorOpen(true);
+    setCourseName(""); setDescription(""); setWhatYouWillLearn(""); setDuration(""); setPrerequisite(""); setLanguage(""); setFiles([]); setError(""); setNotice(""); setEditorOpen(true);
   };
 
   const beginEdit = post => {
     setEditingPostId(post.post_id);
-    const certificationMatch = post.description.match(/\n\nCertification\/content: ([\s\S]*?)(?=\n\nRelated links: |$)/);
-    const linksMatch = post.description.match(/\n\nRelated links: ([\s\S]*)$/);
-    let cleanDescription = post.description;
-    const courseMatch = cleanDescription.match(/^Course: ([^\n]*)\n?/i);
-    const titleMatch = cleanDescription.match(/^Title: ([^\n]*)\n?/im);
-    if (courseMatch) cleanDescription = cleanDescription.replace(courseMatch[0], "");
-    if (titleMatch) cleanDescription = cleanDescription.replace(titleMatch[0], "");
-    if (certificationMatch) cleanDescription = cleanDescription.replace(certificationMatch[0], '');
-    if (linksMatch) cleanDescription = cleanDescription.replace(linksMatch[0], '');
-    setDescription(cleanDescription);
-    setCourseName(courseMatch?.[1] || "");
-    setPostTitle(titleMatch?.[1] || "");
-    setCertificationContent(certificationMatch?.[1] || '');
-    setRelatedLinks(linksMatch?.[1] || '');
+    setCourseName(post.course_title || "");
+    setDescription(post.description || "");
+    setWhatYouWillLearn(post.what_you_will_learn || "");
+    setDuration(post.duration || "");
+    setPrerequisite(post.prerequisite || "");
+    setLanguage(post.language || "");
     setPostingRole(post.posting_role);
     setFiles([]); setError(""); setNotice(""); setEditorOpen(true);
   };
@@ -161,20 +158,25 @@ function DiscoverPosts({ searchQuery = "", user, sessionReady, startPost, startP
       const role = postingRole;
       if (!roles.includes(role)) throw new Error(`Your account doesn't have the ${role} role. Ask an administrator to assign it before posting.`);
       if (role !== "instructor") throw new Error("Only instructors can publish skill offers.");
-      const postDescription = [
-        `Course: ${courseName.trim()}`,
-        `Title: ${postTitle.trim()}`,
-        description.trim(),
-        certificationContent.trim() && `Certification/content: ${certificationContent.trim()}`,
-        relatedLinks.trim() && `Related links: ${relatedLinks.trim()}`,
-      ].filter(Boolean).join('\n\n');
-      if (!postDescription) throw new Error("Add a description before saving.");
+      const fields = {
+        course_title: courseName.trim(),
+        description: description.trim(),
+        what_you_will_learn: whatYouWillLearn.trim(),
+        duration: duration.trim(),
+        prerequisite: prerequisite.trim(),
+        language: language.trim(),
+      };
+      const missing = [
+        [fields.course_title, "course title"], [fields.description, "one-liner"], [fields.what_you_will_learn, "what you will learn"],
+        [fields.duration, "duration"], [fields.prerequisite, "prerequisite"], [fields.language, "language"],
+      ].filter(([value]) => !value).map(([, label]) => label);
+      if (missing.length) throw new Error(`Please fill in: ${missing.join(", ")}.`);
       let postId = editingPostId;
       if (postId) {
-        const { error: updateError } = await supabase.from("posts").update({ course_title: courseName.trim(), description: postDescription }).eq("post_id", postId).eq("user_id", user.id).eq("status", "draft");
+        const { error: updateError } = await supabase.from("posts").update(fields).eq("post_id", postId).eq("user_id", user.id).eq("status", "draft");
         if (updateError) throw updateError;
       } else {
-        const { data, error: insertError } = await supabase.from("posts").insert({ user_id: user.id, posting_role: role, course_title: courseName.trim(), description: postDescription }).select("post_id").single();
+        const { data, error: insertError } = await supabase.from("posts").insert({ user_id: user.id, posting_role: role, ...fields }).select("post_id").single();
         if (insertError) throw insertError;
         postId = data.post_id;
         setEditingPostId(postId);
@@ -214,7 +216,7 @@ function DiscoverPosts({ searchQuery = "", user, sessionReady, startPost, startP
         setFiles(current => current.filter(item => !(item.name === file.name && item.size === file.size && item.lastModified === file.lastModified)));
       }
 
-      const intent = event.nativeEvent.submitter?.value || "draft";
+      const intent = "publish";
       if (intent === "publish") {
         const { error: publishError } = await supabase.rpc("set_post_status", { p_post_id: postId, p_target_status: "published" });
         if (publishError) throw publishError;
@@ -223,7 +225,9 @@ function DiscoverPosts({ searchQuery = "", user, sessionReady, startPost, startP
       setEditorOpen(false); setEditingPostId(null); setFiles([]);
       await loadPosts();
     } catch (err) {
-      setError(err.message || "Unable to save this post.");
+      setError(err.message === "SS_POST_INCOMPLETE"
+        ? "This post can't be published yet. Fill in the course title, one-liner, what you will learn, duration, prerequisite and language."
+        : err.message || "Unable to save this post.");
       await loadPosts();
     } finally {
       setSaving(false);
@@ -281,42 +285,28 @@ function DiscoverPosts({ searchQuery = "", user, sessionReady, startPost, startP
   return (
     <section className="posts-page discover-posts">
       <header className="posts-heading">
-        <div><p>SKILL SHARING</p><h1>My Skill Offers</h1></div>
-        <button className="posts-create-button" onClick={beginCreate}><Plus size={18} /> Offer a Skill</button>
+        <div><p>SKILL SHARING</p><h1>{showMine ? "My Skill Offers" : "Discover Course"}</h1></div>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <button type="button" className="posts-create-button" onClick={() => setShowMine(value => !value)}>{showMine ? "All posts" : `My posts (${myPosts.length})`}</button>
+          <button className="posts-create-button" onClick={beginCreate}><Plus size={18} /> Offer a Skill</button>
+        </div>
       </header>
       {notice && <p className="posts-notice" role="status">{notice}</p>}
       {error && <p className="posts-error" role="alert"><AlertCircle size={16} />{error}</p>}
       {loading ? <section className="posts-skeleton-list" aria-label="Loading skill offers" aria-busy="true">{[0, 1, 2].map(item => <div className="posts-skeleton-card" key={item}><span /><div><i /><i /><i /></div></div>)}</section> : filteredPosts.length === 0 ? (
-        <section className="posts-empty"><span className="posts-empty-icon"><FileText size={25} /></span><h2>{normalizedSearch ? "No posts match your search" : "Your skill offers will appear here"}</h2><p>{normalizedSearch ? "Try another skill, instructor, institution, or keyword." : "Share a skill or course to get started."}</p>{!normalizedSearch && <button onClick={beginCreate}><Plus size={16} /> Offer a Skill</button>}</section>      ) : (
+        <section className="posts-empty"><span className="posts-empty-icon"><FileText size={25} /></span><h2>{normalizedSearch ? "No posts match your search" : (showMine ? "Your skill offers will appear here" : "No published courses yet")}</h2><p>{normalizedSearch ? "Try another skill, instructor, institution, or keyword." : "Share a skill or course to get started."}</p>{!normalizedSearch && <button onClick={beginCreate}><Plus size={16} /> Offer a Skill</button>}</section>      ) : (
         <section className="posts-list" aria-label="My skill offers">
           {filteredPosts.map(post => {
             const author = profiles[post.user_id];
             const attached = attachmentFor(post.post_id);
             const own = post.user_id === user.id;
-            const descriptionLines = (post.description || '').split(/\r?\n/);
-            const courseMatch = descriptionLines[0]?.trim().match(/^Course:\s*(.*)$/i);
-            const titleMatch = (post.description || '').match(/^Title:\s*(.+)$/im);
-            const legacyTitleIndex = courseMatch && !titleMatch ? descriptionLines.findIndex((line, index) => index > 0 && line.trim()) : -1;
-            const postTitle = titleMatch?.[1]?.trim() || (legacyTitleIndex > 0 ? descriptionLines[legacyTitleIndex].trim() : '');
-            let postBody = (post.description || '')
-              .replace(/^Course:\s*[^\r\n]*(?:\r?\n)?/i, '')
-              .replace(/^Title:\s*[^\r\n]*(?:\r?\n)?/im, '')
-              .replace(/\n\nCertification\/content: [\s\S]*?(?=\n\nRelated links: |$)/, '')
-              .replace(/\n\nRelated links: [\s\S]*$/, '')
-              .trim();
-            if (!titleMatch && legacyTitleIndex > 0) {
-              const legacyTitle = descriptionLines[legacyTitleIndex].trim();
-              postBody = postBody.replace(legacyTitle, '').trim();
-            }
-            const relatedLinksMatch = (post.description || '').match(/\n\nRelated links: ([\s\S]*)$/);
-            const postLinks = relatedLinksMatch?.[1].split(/[\n,]+/).map(link => link.trim()).filter(Boolean) || [];
             return (
               <article className="skill-post-card" key={post.post_id}>
                 <header><div><button className="post-author-link" type="button" onClick={() => setProfilePreview({ name: author?.full_name || (own ? getUserName(user) : "SkillSync member"), institution: author?.institution || "Institution not added", role: post.posting_role, userId: post.user_id })}>{author?.full_name || (own ? getUserName(user) : "SkillSync member")}</button><span>{author?.institution || ""}</span></div><div className="posts-meta"><span>{post.posting_role}</span>{post.status !== "published" && <span className={`post-status status-${post.status}`}>{post.status}</span>}<time>{new Date(post.created_at).toLocaleDateString()}</time></div></header>
-                {courseMatch && <span className="post-course-chip">Course · {courseMatch[1].trim()}</span>}
-                {postTitle && <h2 className="skill-post-title">{postTitle}</h2>}
-                {postBody && <p className="skill-post-description">{postBody}</p>}
-                {postLinks.length > 0 && <ul className="post-related-links">{postLinks.map(link => { let href; try { const parsed = new URL(link); if (["http:", "https:"].includes(parsed.protocol)) href = parsed.href; } catch { /* keep invalid URLs as plain text */ } return <li key={link}>{href ? <a href={href} target="_blank" rel="noreferrer">{link}</a> : link}</li> })}</ul>}
+                {post.course_title && <h2 className="skill-post-title">{post.course_title}</h2>}
+                {post.description && <p className="skill-post-description">{post.description}</p>}
+                {post.what_you_will_learn && <p className="skill-post-description"><strong>What you'll learn:</strong> {post.what_you_will_learn}</p>}
+                {(post.duration || post.prerequisite || post.language) && <div>{[["Duration", post.duration], ["Prerequisite", post.prerequisite], ["Language", post.language]].filter(([, value]) => value).map(([label, value]) => <span className="post-course-chip" key={label}>{label} · {value}</span>)}</div>}
                 {attached.length > 0 && <ul className="post-attachments">{attached.map(file => <li key={file.attachment_id}><FileText size={19} className="post-attachment-icon" /><span title={file.original_name}><strong>{file.original_name}</strong><small>{(file.byte_size / (1024 * 1024)).toFixed(2)} MiB</small></span><button onClick={() => downloadAttachment(file)} aria-label={`Download ${file.original_name}`}><ArrowDownToLine size={17} /></button>{own && post.status === "draft" && <button onClick={() => removeAttachment(file)} aria-label={`Remove ${file.original_name}`}><X size={16} /></button>}</li>)}</ul>}
                 {post.status === "published" && !own && <footer><button type="button" className={interestedPostIds.has(post.post_id) ? "interest-sent" : ""} onClick={() => setInterestedPostIds(current => { const next = new Set(current); if (next.has(post.post_id)) next.delete(post.post_id); else next.add(post.post_id); return next; })}><Send size={15} />{interestedPostIds.has(post.post_id) ? "Request sent" : "Interested"}</button></footer>}
                 {own && <footer>{post.status === "draft" && <><button onClick={() => beginEdit(post)}>Edit draft</button><button onClick={() => deleteDraft(post)} disabled={attached.length > 0}><Trash2 size={15} /> Delete empty draft</button><button onClick={() => changeStatus(post, "published")}>Publish</button></>}{post.status === "published" && <button onClick={() => changeStatus(post, "archived")}><Archive size={15} /> Archive</button>}</footer>}
@@ -330,16 +320,19 @@ function DiscoverPosts({ searchQuery = "", user, sessionReady, startPost, startP
         <button className="posts-modal-close" onClick={() => !saving && setEditorOpen(false)} aria-label="Close"><X size={19} /></button>
         <p>SHARE WHAT YOU KNOW</p><h2 id="posts-editor-title">{editingPostId ? "Edit draft" : "Offer a Skill"}</h2>
         <form onSubmit={savePost}>
-          <label>Course<input value={courseName} onChange={event => setCourseName(event.target.value)} maxLength={200} required placeholder="Course or skill area" /></label>
-          <label>Post title<input value={postTitle} onChange={event => setPostTitle(event.target.value)} maxLength={200} required placeholder="Give your offer a clear title" /></label>
-          <label>Description<textarea value={description} onChange={event => setDescription(event.target.value)} rows={6} maxLength={10000} required placeholder="Describe the skill, learning goal, or course…" /></label>
-          <label>Certification / course content<input value={certificationContent} onChange={event => setCertificationContent(event.target.value)} maxLength={1000} placeholder="Relevant certification or course outline" /></label>
-          <label>Related links<textarea value={relatedLinks} onChange={event => setRelatedLinks(event.target.value)} rows={2} maxLength={2000} placeholder="Add course, portfolio, or resource links" /></label>
-          <label className="posts-file-picker"><Upload size={18} /> Attach files<input type="file" multiple onChange={handleFiles} /><small>Any file type or size; actual upload limits may depend on your Supabase project.</small></label>
-          <label className="posts-file-picker"><Upload size={18} /> Attach a video<input type="file" accept="video/*" onChange={handleFiles} /><small>Choose a video file. No app-level size limit is applied.</small></label>
+          <label>Course title<input value={courseName} onChange={event => setCourseName(event.target.value)} maxLength={200} required placeholder="e.g. React & Web Development" /></label>
+          <label>One-liner<input value={description} onChange={event => setDescription(event.target.value)} maxLength={200} required placeholder="One sentence that sells your course" /></label>
+          <label>What you'll learn<textarea value={whatYouWillLearn} onChange={event => setWhatYouWillLearn(event.target.value)} rows={5} maxLength={5000} required placeholder="List what learners will be able to do after this course" /></label>
+          <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 12 }}>
+            <legend>Course details</legend>
+            <label>Duration<input value={duration} onChange={event => setDuration(event.target.value)} maxLength={100} required placeholder="e.g. 6 weeks" /></label>
+            <label>Prerequisite<input value={prerequisite} onChange={event => setPrerequisite(event.target.value)} maxLength={300} required placeholder="e.g. HTML, CSS, JS (or None)" /></label>
+            <label>Language<input value={language} onChange={event => setLanguage(event.target.value)} maxLength={100} required placeholder="e.g. English, Bangla" /></label>
+          </fieldset>
+          <label className="posts-file-picker"><Upload size={18} /> Attach files (optional)<input type="file" multiple onChange={handleFiles} /><small>Images (JPG/PNG), text files, videos, or any other file.</small></label>
           {files.length > 0 && <ul className="posts-selected-files">{files.map((file, index) => <li key={`${file.name}-${file.lastModified}-${index}`}>{file.name} · {file.size.toLocaleString()} bytes<button type="button" onClick={() => setFiles(current => current.filter((_, i) => i !== index))} aria-label={`Remove ${file.name}`}><X size={14} /></button></li>)}</ul>}
           {editingPostId && attachmentFor(editingPostId).length > 0 && <p className="posts-file-note">Remove current draft attachments from the post card before replacing them.</p>}
-          <div className="posts-form-actions"><button name="intent" value="draft" type="submit" disabled={saving}><Save size={16} />{saving ? "Saving…" : "Save draft"}</button><button name="intent" value="publish" type="submit" disabled={saving}>{saving ? "Saving…" : "Publish post"}</button></div>
+          <div className="posts-form-actions"><button type="submit" disabled={saving}>{saving ? "Submitting…" : "Submit post"}</button></div>
           {error && <p className="posts-error" role="alert">{error}</p>}
         </form>
       </section></div>}
