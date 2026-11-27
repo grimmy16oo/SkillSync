@@ -171,10 +171,10 @@ function DiscoverPosts({ searchQuery = "", user, sessionReady, startPost, startP
       if (!postDescription) throw new Error("Add a description before saving.");
       let postId = editingPostId;
       if (postId) {
-        const { error: updateError } = await supabase.from("posts").update({ description: postDescription }).eq("post_id", postId).eq("user_id", user.id).eq("status", "draft");
+        const { error: updateError } = await supabase.from("posts").update({ course_title: courseName.trim(), description: postDescription }).eq("post_id", postId).eq("user_id", user.id).eq("status", "draft");
         if (updateError) throw updateError;
       } else {
-        const { data, error: insertError } = await supabase.from("posts").insert({ user_id: user.id, posting_role: role, description: postDescription }).select("post_id").single();
+        const { data, error: insertError } = await supabase.from("posts").insert({ user_id: user.id, posting_role: role, course_title: courseName.trim(), description: postDescription }).select("post_id").single();
         if (insertError) throw insertError;
         postId = data.post_id;
         setEditingPostId(postId);

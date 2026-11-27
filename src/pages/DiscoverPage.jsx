@@ -24,7 +24,8 @@ import DiscoverPosts from "../components/DiscoverPosts.jsx";
 function DiscoverPage({
   user,
   sessionReady,
-  startCoursePost,
+  startPost,
+  startPostRole,
   onComposerOpened,
   onLogin,
   onSignup,
@@ -325,7 +326,7 @@ function DiscoverPage({
           </article>
         </div>
       </section>
-      <DiscoverPosts user={user} sessionReady={sessionReady} startCoursePost={startCoursePost} onComposerOpened={onComposerOpened} onLogin={onLogin} onSignup={onSignup} />
+      <DiscoverPosts user={user} sessionReady={sessionReady} startPost={startPost} startPostRole={startPostRole} onComposerOpened={onComposerOpened} onLogin={onLogin} onSignup={onSignup} />
     </main>
   )
 }

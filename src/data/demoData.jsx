@@ -99,6 +99,8 @@ export const courses = [
     tone: "lavender",
   },
 ];
+export const categories = ["All", ...new Set(courses.map(course => course.category))];
+
 export const learningCourses = [
   {
     title: "Python Fundamentals",

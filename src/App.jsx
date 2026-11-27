@@ -38,18 +38,14 @@ function App() {
   const [sessionReady, setSessionReady] = useState(() => !supabase)
   const [skillData, setSkillData] = useState({ catalog: [], profileSkills: [], roles: [] })
   const [skillLoadError, setSkillLoadError] = useState('')
-<<<<<<< HEAD
-  const [startCoursePost, setStartCoursePost] = useState(false)
-  const [editCoursePostId, setEditCoursePostId] = useState(null)
-=======
   const [profileData, setProfileData] = useState(null)
   const [profileLoadError, setProfileLoadError] = useState('')
   const [startPost, setStartPost] = useState(false)
   const [startPostRole, setStartPostRole] = useState('')
+  const [sentCourseRequests, setSentCourseRequests] = useState([])
   const onboardingSynced = useRef(new Set())
   const pendingSignupPhoto = useRef(null)
   const photoUploadStarted = useRef(new Set())
->>>>>>> 6797d9e8b9c3375c68212445b928f33ef1a76ea6
 
   useEffect(() => {
     if (!supabase) {
@@ -278,6 +274,13 @@ function App() {
   }, [])
   useEffect(() => { window.scrollTo(0, 0) }, [page, authMode])
 
+  const sendCourseRequest = course => {
+    setSentCourseRequests(current => current.some(request => request.title === course.title) ? current : [
+      { title: course.title, teacher: course.teacher, meta: 'just now', status: 'Pending', tone: course.tone },
+      ...current,
+    ])
+  }
+
   const openOfferForm = () => {
     setStartPost(true)
     setStartPostRole('instructor')
@@ -288,21 +291,13 @@ function App() {
   if (page === 'home') return <HomePage onAuth={setAuthMode} onExplore={() => setPage('discover')} onOffer={openOfferForm} onClassroom={() => setPage('classroom')} />
 
   const pageContent = page === 'discover'
-<<<<<<< HEAD
-    ? <DiscoverPage user={user} sessionReady={sessionReady} startCoursePost={startCoursePost} editPostId={editCoursePostId} onComposerOpened={() => { setStartCoursePost(false); setEditCoursePostId(null) }} onLogin={() => setAuthMode('login')} onSignup={() => setAuthMode('signup')} userName={getUserName(user)} skillCatalog={skillData.catalog} profileSkills={skillData.profileSkills} skillRoles={skillData.roles} skillLoadError={skillLoadError} onCreateSkill={createProfileSkill} onAddSkill={(skillId, role) => changeProfileSkill(skillId, role, 'add')} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onOffer={() => setPage('teaching')} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} onRequest={sendCourseRequest} requestedCourseTitles={sentCourseRequests.map(request => request.title)} />
-    : page === 'learning'
-      ? <MyLearningPage userName={getUserName(user)} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onDiscover={() => setPage('discover')} onOffer={() => setPage('teaching')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} onClassroom={() => setPage('classroom')} />
-      : page === 'teaching'
-        ? <MyTeachingPage user={user} userName={getUserName(user)} onProfile={() => setPage('profile')} onCreateCoursePost={() => { setStartCoursePost(true); setPage('discover') }} onEditCoursePost={postId => { setEditCoursePostId(postId); setPage('discover') }} onBack={() => setPage('home')} onDiscover={() => setPage('discover')} onLearning={() => setPage('learning')} onOffer={() => setPage('teaching')} onRequests={() => setPage('requests')} onUpdateRequest={updateRequest} courses={teachingCourses} setCourses={setTeachingCourses} />
-=======
-    ? <DiscoverPage user={user} sessionReady={sessionReady} startPost={startPost} startPostRole={startPostRole} onComposerOpened={() => { setStartPost(false); setStartPostRole('') }} onLogin={() => setAuthMode('login')} onSignup={() => setAuthMode('signup')} userName={getUserName(user)} skillCatalog={skillData.catalog} profileSkills={skillData.profileSkills} skillRoles={skillData.roles} skillLoadError={skillLoadError} onCreateSkill={createProfileSkill} onAddSkill={(skillId, role) => changeProfileSkill(skillId, role, 'add')} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onOffer={openOfferForm} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} />
+    ? <DiscoverPage user={user} sessionReady={sessionReady} startPost={startPost} startPostRole={startPostRole} onComposerOpened={() => { setStartPost(false); setStartPostRole('') }} onLogin={() => setAuthMode('login')} onSignup={() => setAuthMode('signup')} userName={getUserName(user)} skillCatalog={skillData.catalog} profileSkills={skillData.profileSkills} skillRoles={skillData.roles} skillLoadError={skillLoadError} onCreateSkill={createProfileSkill} onAddSkill={(skillId, role) => changeProfileSkill(skillId, role, 'add')} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onOffer={openOfferForm} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} onRequest={sendCourseRequest} requestedCourseTitles={sentCourseRequests.map(request => request.title)} />
     : page === 'learning'
       ? <MyLearningPage userName={getUserName(user)} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onDiscover={() => setPage('discover')} onOffer={() => setPage('teaching')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} onClassroom={() => setPage('classroom')} />
       : page === 'teaching'
         ? <MyTeachingPage user={user} userName={getUserName(user)} onProfile={() => setPage('profile')} onCreatePost={openOfferForm} onBack={() => setPage('home')} onDiscover={() => setPage('discover')} onLearning={() => setPage('learning')} onOffer={openOfferForm} onRequests={() => setPage('requests')} />
->>>>>>> 6797d9e8b9c3375c68212445b928f33ef1a76ea6
         : page === 'requests'
-          ? <RequestsPage userName={getUserName(user)} onHome={() => setPage('home')} onDiscover={() => setPage('discover')} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onProfile={() => setPage('profile')} onOffer={openOfferForm} />
+          ? <RequestsPage userName={getUserName(user)} sentRequests={sentCourseRequests} onHome={() => setPage('home')} onDiscover={() => setPage('discover')} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onProfile={() => setPage('profile')} onOffer={openOfferForm} />
           : page === 'classroom'
             ? <ClassroomPage onBack={() => setPage('learning')} />
             : <ProfilePage user={user} profileData={profileData} profileLoadError={profileLoadError} skillCatalog={skillData.catalog} profileSkills={skillData.profileSkills} skillRoles={skillData.roles} skillLoadError={skillLoadError} onChangeSkill={changeProfileSkill} onCreateSkill={createProfileSkill} onAddRole={addProfileRole} onRemoveRole={removeProfileRole} onSaveProfile={saveUserProfile} onBack={() => setPage('home')} onOffer={openOfferForm} onRequests={() => setPage('requests')} />
