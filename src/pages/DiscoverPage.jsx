@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,7 +8,6 @@ import {
   Code2,
   Database,
   Layers3,
-  Link2,
   Pencil,
   Plus,
   Search,
@@ -20,16 +19,15 @@ import {
 } from "lucide-react";
 import { courses, categories } from "../data/demoData.jsx";
 import { getUserInitials } from "../app/userProfile.js";
-import { supabase } from "../lib/supabase.js";
-import { downloadAttachment, fetchCoursePosts, fetchRoles } from "../app/coursePosts.js";
-import CoursePostComposer from "../components/CoursePostComposer.jsx";
+import DiscoverPosts from "../components/DiscoverPosts.jsx";
 
 function DiscoverPage({
   user,
   sessionReady,
   startCoursePost,
-  editPostId,
   onComposerOpened,
+  onLogin,
+  onSignup,
   onBack,
   onOffer,
   onLearning,
@@ -56,21 +54,7 @@ function DiscoverPage({
   const [skillRole, setSkillRole] = useState("learner");
   const [skillMessage, setSkillMessage] = useState("");
   const [addingSkill, setAddingSkill] = useState(false);
-  // Course posts
-  const [posts, setPosts] = useState([]);
-  const [roles, setRoles] = useState([]);
-  const [rolesLoaded, setRolesLoaded] = useState(false);
-  const [showMine, setShowMine] = useState(false);
-  const [myCount, setMyCount] = useState(0);
-  const [composerOpen, setComposerOpen] = useState(false);
-  const [editingPost, setEditingPost] = useState(null);
-  const [feedNotice, setFeedNotice] = useState("");
-  const [feedError, setFeedError] = useState("");
   const searchRef = useRef(null);
-
-  const isInstructor = roles.includes("instructor");
-  const isLearner = roles.includes("learner");
-
   useEffect(() => {
     const focusSearch = (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
@@ -84,93 +68,17 @@ function DiscoverPage({
   useEffect(() => {
     if (selectedCourse) window.scrollTo(0, 0);
   }, [selectedCourse]);
-
-  // Roles (FR13: Offer a Skill is for instructors only)
-  useEffect(() => {
-    if (!sessionReady) return;
-    if (!user || !supabase) { setRoles([]); setRolesLoaded(true); return; }
-    let active = true;
-    fetchRoles(user.id).then(r => active && setRoles(r)).catch(() => active && setRoles([])).finally(() => active && setRolesLoaded(true));
-    return () => { active = false; };
-  }, [sessionReady, user]);
-
-  const loadPosts = useCallback(async () => {
-    if (!sessionReady || !supabase) return;
-    try {
-      const next = await fetchCoursePosts({ mine: showMine && !!user, userId: user?.id });
-      setPosts(next);
-      if (user) {
-        if (showMine) setMyCount(next.length);
-        else setMyCount(next.filter(p => p.user_id === user.id).length);
-      }
-    } catch (error) {
-      setFeedError(`Couldn't load posts: ${error.message}`);
-    }
-  }, [sessionReady, user, showMine]);
-  useEffect(() => { loadPosts(); }, [loadPosts]);
-
-  // Opened from "Offer a Skill" (instructors only, enforced again by the database)
-  useEffect(() => {
-    if (!startCoursePost || !sessionReady || !rolesLoaded) return;
-    if (user && isInstructor) { setEditingPost(null); setComposerOpen(true); }
-    else setFeedError("Only instructors can offer a skill. Add the instructor role to your profile first.");
-    onComposerOpened?.();
-  }, [startCoursePost, sessionReady, rolesLoaded, user, isInstructor, onComposerOpened]);
-
-  // Opened from My Teaching -> Edit post
-  useEffect(() => {
-    if (!editPostId || !user) return;
-    const post = posts.find(item => item.post_id === editPostId);
-    if (!post) return;
-    setEditingPost(post); setComposerOpen(true);
-    onComposerOpened?.();
-  }, [editPostId, user, posts, onComposerOpened]);
-
-  const closeComposer = () => { setComposerOpen(false); setEditingPost(null); };
-  const handleSaved = () => {
-    closeComposer(); setShowMine(false); setFeedError("");
-    setFeedNotice(editingPost ? "Course post updated." : "Course post published to Discover.");
-    loadPosts();
-  };
-  // FR18 / SR14: failed submit goes back to the Feed with "failed to submit"
-  const handleFailed = () => {
-    closeComposer(); setShowMine(false); setFeedNotice("");
-    setFeedError("failed to submit");
-    window.scrollTo(0, 0);
-  };
-
-  const postCards = posts.map((post, index) => ({
-    isPost: true,
-    postId: post.post_id,
-    ownerId: post.user_id,
-    title: post.course_title || "Untitled course",
-    category: "Instructor offering",
-    skills: [],
-    description: post.description || "",
-    certification: post.certification || "",
-    teacher: post.author?.full_name || "SkillSync member",
-    initials: getUserInitials(post.author?.full_name || "SkillSync member"),
-    institution: post.author?.institution || "",
-    role: post.posting_role,
-    date: new Date(post.created_at).toLocaleDateString(),
-    attachments: post.attachments || [],
-    learners: 0,
-    rating: "New",
-    icon: BookOpen,
-    tone: courses[index % courses.length]?.tone,
-    featured: false,
-    raw: post,
-  }));
-
-  const matches = (course) => {
+  const filtered = courses.filter((course) => {
     const matchesCategory = category === "All" || course.category === category;
     const matchesSkill = !skill || course.skills.includes(skill);
     const searchText =
       `${course.title} ${course.category} ${course.skills.join(" ")} ${course.description} ${course.teacher}`.toLowerCase();
-    return matchesCategory && matchesSkill && searchText.includes(query.toLowerCase());
-  };
-  const filtered = [...postCards, ...(showMine ? [] : courses)].filter(matches);
-
+    return (
+      matchesCategory &&
+      matchesSkill &&
+      searchText.includes(query.toLowerCase())
+    );
+  });
   const availableSkills = skillCatalog.map(item => item.skill_name);
   const activeSkillRole = skillRoles.includes(skillRole) ? skillRole : skillRoles[0] || "learner";
   const selectedSkillIds = new Set(profileSkills.filter(item => item.skill_type === (activeSkillRole === "instructor" ? "offering" : "learning")).map(item => item.skill_id));
@@ -219,52 +127,35 @@ function DiscoverPage({
         onBack={() => setSelectedCourse(null)}
         onRequest={onRequest}
         alreadyRequested={requestedCourseTitles?.includes(selectedCourse.title)}
-        blockedReason={
-          selectedCourse.ownerId && selectedCourse.ownerId === user?.id
-            ? "This is your own course."
-            : !isLearner ? "Only learners can request to join." : ""
-        }
       />
     );
 
   return (
     <main className="discover-page">
       <header className="discover-top">
-        <button className="discover-brand" onClick={onBack}>
-          <span className="brand-mark">
-            <Layers3 size={21} />
-          </span>
-          <span>SkillSync</span>
-        </button>
         <nav className="discover-nav" aria-label="Main navigation">
-          <button onClick={onBack}>Home</button>
-          <a className="current" href="#discover-title" aria-current="page">
-            Discover
-          </a>
+          <a className="current" href="#discover-title" aria-current="page">Discover</a>
           <button onClick={onLearning}>My Learning</button>
           <button onClick={onTeaching}>My Teaching</button>
           <button onClick={onRequests}>Requests</button>
         </nav>
         <div className="discover-nav-actions">
-          {(!rolesLoaded || isInstructor) && (
-            <button className="offer-top" onClick={onOffer}>
-              <Plus size={17} /> Offer a Skill
-            </button>
-          )}
+          <button className="offer-top" onClick={onOffer}>
+            <Plus size={17} /> Offer a Skill
+          </button>
           <button className="nav-avatar" aria-label={`Open ${userName}'s profile`} onClick={onProfile}>
             {getUserInitials(userName)}
           </button>
         </div>
       </header>
+
       <section className="discover-content" aria-labelledby="discover-title">
         <div className="discover-heading">
           <div>
-            <p className="course-count">{filtered.length} COURSES BY CSE STUDENTS</p>
+            <p className="course-count">142 COURSES BY CSE STUDENTS</p>
             <h1 id="discover-title">Discover Skills</h1>
           </div>
         </div>
-        {feedNotice && <p className="posts-notice" role="status">{feedNotice}</p>}
-        {feedError && <p className="posts-error" role="alert">{feedError}</p>}
         <div className="search-row">
           <label className="search-box">
             <Search size={19} />
@@ -302,20 +193,18 @@ function DiscoverPage({
             ))}
           </div>
         </div>
-        {isInstructor && (
-          <div className="filter-line">
-            <span className="filter-label">SHOW</span>
-            <div className="filter-chips">
-              <button className={`filter-chip ${!showMine ? "active" : ""}`} onClick={() => setShowMine(false)}>All courses</button>
-              <button className={`filter-chip ${showMine ? "active" : ""}`} onClick={() => setShowMine(true)}>My posts ({myCount})</button>
-            </div>
-          </div>
-        )}
         <div className="filter-line skill-filter">
           <span className="filter-label">SKILL</span>
           <div className="filter-chips">
             {availableSkills.map((item, index) => {
-              const skillIcons = [Code2, Sparkles, Database, Code2, Pencil, TrendingUp];
+              const skillIcons = [
+                Code2,
+                Sparkles,
+                Database,
+                Code2,
+                Pencil,
+                TrendingUp,
+              ];
               const SkillIcon = skillIcons[index % skillIcons.length];
               return (
                 <button
@@ -364,11 +253,10 @@ function DiscoverPage({
         <div className="discover-grid">
           {filtered.map((course) => {
             const Icon = course.icon;
-            const own = course.isPost && course.ownerId === user?.id;
             return (
               <article
                 className={`course-card tone-${course.tone} ${course.featured ? "featured-course" : ""}`}
-                key={course.isPost ? `post-${course.postId}` : course.title}
+                key={course.title}
               >
                 <div className="course-topline">
                   <span className="course-icon">
@@ -388,12 +276,6 @@ function DiscoverPage({
                   <span className="teacher-avatar">{course.initials}</span>
                   <span>{course.teacher}</span>
                 </div>
-                {course.isPost && (
-                  <div className="course-meta">
-                    <span>{course.institution}</span>
-                    <span>{course.role} · {course.date}</span>
-                  </div>
-                )}
                 <div className="course-meta">
                   <span>
                     <UsersRound size={14} />
@@ -404,24 +286,21 @@ function DiscoverPage({
                     {course.rating}
                   </span>
                 </div>
-                <button className="view-course" onClick={() => setSelectedCourse(course)}>
+                <button
+                  className="view-course"
+                  onClick={() => setSelectedCourse(course)}
+                >
                   View Course
                   <ArrowRight size={16} />
                 </button>
-                {own && (
-                  <button className="view-course" onClick={() => { setEditingPost(course.raw); setComposerOpen(true); }}>
-                    Edit post
-                    <Pencil size={15} />
-                  </button>
-                )}
               </article>
             );
           })}
           {!filtered.length && (
             <div className="empty-courses">
               <Search size={24} />
-              <h2>{showMine ? "No posts yet" : "No courses found"}</h2>
-              <p>{showMine ? "Offer a skill to publish your first course." : "Try another search or clear your filters."}</p>
+              <h2>No courses found</h2>
+              <p>Try another search or clear your filters.</p>
               <button
                 onClick={() => {
                   setCategory("All");
@@ -433,32 +312,22 @@ function DiscoverPage({
               </button>
             </div>
           )}
-          {(!rolesLoaded || isInstructor) && (
-            <article className="teach-card">
-              <span className="teach-plus">
-                <Plus size={24} />
-              </span>
-              <h2>Teach what you know</h2>
-              <p>Your batchmates are looking for it.</p>
-              <button onClick={onOffer}>
-                Offer a Skill
-                <ArrowRight size={15} />
-              </button>
-            </article>
-          )}
+          <article className="teach-card">
+            <span className="teach-plus">
+              <Plus size={24} />
+            </span>
+            <h2>Teach what you know</h2>
+            <p>Your batchmates are looking for it.</p>
+            <button onClick={onOffer}>
+              Offer a Skill
+              <ArrowRight size={15} />
+            </button>
+          </article>
         </div>
       </section>
-      {composerOpen && user && (
-        <CoursePostComposer
-          user={user}
-          post={editingPost}
-          onClose={closeComposer}
-          onSaved={handleSaved}
-          onFailed={handleFailed}
-        />
-      )}
+      <DiscoverPosts user={user} sessionReady={sessionReady} startCoursePost={startCoursePost} onComposerOpened={onComposerOpened} onLogin={onLogin} onSignup={onSignup} />
     </main>
-  );
+  )
 }
 
 function CourseDetails({
@@ -466,12 +335,9 @@ function CourseDetails({
   onBack,
   onRequest,
   alreadyRequested = false,
-  blockedReason = "",
 }) {
   const [requested, setRequested] = useState(alreadyRequested);
-  const [downloadError, setDownloadError] = useState("");
-  const isPost = !!course.isPost;
-  const isReact = !isPost && course.title.includes("React");
+  const isReact = course.title.includes("React");
   const learningPoints = isReact
     ? [
         "Components, props and state with modern hooks",
@@ -487,11 +353,6 @@ function CourseDetails({
         "Apply best practices to real-world problems",
         "Complete a portfolio-ready final project",
       ];
-  const openAttachment = async (file) => {
-    setDownloadError("");
-    try { await downloadAttachment(file); }
-    catch (error) { setDownloadError(`Couldn't open ${file.original_name}: ${error.message}`); }
-  };
   return (
     <main className="course-detail-page">
       <button className="detail-back" onClick={onBack}>
@@ -504,7 +365,7 @@ function CourseDetails({
               <span key={skillName}>{skillName}</span>
             ))}
             <span>{isReact ? "REST APIs" : course.category}</span>
-            {!isPost && <span>Intermediate</span>}
+            <span>Intermediate</span>
           </div>
           <h1>{course.title}</h1>
           <p className="detail-description">
@@ -519,9 +380,7 @@ function CourseDetails({
               <small>
                 {isReact
                   ? "CSE, 4th year · Frontend intern at Pathao"
-                  : isPost
-                    ? `${course.institution || "SkillSync"} · Instructor`
-                    : "CSE student · SkillSync instructor"}
+                  : "CSE student · SkillSync instructor"}
               </small>
             </span>
           </div>
@@ -551,7 +410,7 @@ function CourseDetails({
           </div>
           <button
             className={`request-join ${requested ? "requested" : ""}`}
-            disabled={requested || !!blockedReason}
+            disabled={requested}
             onClick={() => {
               onRequest?.(course);
               setRequested(true);
@@ -561,96 +420,80 @@ function CourseDetails({
             <ArrowRight size={20} />
           </button>
           <p className="reply-note">
-            {blockedReason
-              ? blockedReason
-              : requested
-                ? "Your request is listed under Requests for this session."
-                : "Instructor usually replies within a day"}
+            {requested
+              ? "Your request is listed under Requests for this session."
+              : "Instructor usually replies within a day"}
           </p>
         </aside>
       </section>
       <div className="detail-grid">
         <section className="detail-panel learn-panel">
-          <h2>{isPost ? "Certification and content" : "What you'll learn"}</h2>
-          {isPost ? (
-            <>
-              <p>{course.certification || "The instructor hasn't added certification or content details."}</p>
-              {course.attachments.length > 0 && (
-                <ul>
-                  {course.attachments.map((file) => (
-                    <li key={file.attachment_id}>
-                      <Link2 size={18} />
-                      <button onClick={() => openAttachment(file)}>{file.kind === "link" ? file.url : file.original_name}</button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {downloadError && <p className="posts-error" role="alert">{downloadError}</p>}
-            </>
-          ) : (
-            <ul>
-              {learningPoints.map((point) => (
-                <li key={point}>
-                  <CheckCircle2 size={18} fill="currentColor" />
-                  <span>{point}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+          <h2>What you'll learn</h2>
+          <ul>
+            {learningPoints.map((point) => (
+              <li key={point}>
+                <CheckCircle2 size={18} fill="currentColor" />
+                <span>{point}</span>
+              </li>
+            ))}
+          </ul>
         </section>
         <section className="detail-panel facts-panel">
           <h2>Course details</h2>
-          {isPost ? (
-            <dl>
-              <div><dt>Posted</dt><dd>{course.date}</dd></div>
-              <div><dt>Institution</dt><dd>{course.institution || "—"}</dd></div>
-              <div><dt>Posted as</dt><dd>{course.role}</dd></div>
-            </dl>
-          ) : (
-            <dl>
-              <div><dt>Duration</dt><dd>{isReact ? "6 weeks" : "4 weeks"}</dd></div>
-              <div><dt>Sessions</dt><dd>Thu &amp; Sat, live</dd></div>
-              <div><dt>Prerequisite</dt><dd>{isReact ? "HTML, CSS, JS" : "Basic computer skills"}</dd></div>
-              <div><dt>Seats left</dt><dd className="seats-left">{isReact ? "7" : "12"} of 30</dd></div>
-              <div><dt>Language</dt><dd>English, Bangla</dd></div>
-            </dl>
-          )}
+          <dl>
+            <div>
+              <dt>Duration</dt>
+              <dd>{isReact ? "6 weeks" : "4 weeks"}</dd>
+            </div>
+            <div>
+              <dt>Sessions</dt>
+              <dd>Thu &amp; Sat, live</dd>
+            </div>
+            <div>
+              <dt>Prerequisite</dt>
+              <dd>{isReact ? "HTML, CSS, JS" : "Basic computer skills"}</dd>
+            </div>
+            <div>
+              <dt>Seats left</dt>
+              <dd className="seats-left">{isReact ? "7" : "12"} of 30</dd>
+            </div>
+            <div>
+              <dt>Language</dt>
+              <dd>English, Bangla</dd>
+            </div>
+          </dl>
         </section>
         <div className="detail-side">
           <section className="detail-panel instructor-panel">
             <h2>Instructor</h2>
             <p>
-              {isPost
-                ? `${course.teacher}${course.institution ? ` · ${course.institution}` : ""}`
-                : <>
-                    {course.teacher} has taught{" "}
-                    {isReact
-                      ? "4 cohorts on SkillSync and builds React apps every day as a frontend intern."
-                      : "helps CSE students build practical skills through friendly, hands-on sessions."}
-                  </>}
+              {course.teacher} has taught{" "}
+              {isReact
+                ? "4 cohorts on SkillSync and builds React apps every day as a frontend intern."
+                : "helps CSE students build practical skills through friendly, hands-on sessions."}
             </p>
-            {!isPost && (
-              <div className="instructor-stats">
-                <span><BookOpen size={16} /> 4 courses</span>
-                <span><Star size={17} fill="currentColor" /> {course.rating} avg</span>
-              </div>
-            )}
+            <div className="instructor-stats">
+              <span>
+                <BookOpen size={16} /> 4 courses
+              </span>
+              <span>
+                <Star size={17} fill="currentColor" /> {course.rating} avg
+              </span>
+            </div>
           </section>
-          {!isPost && (
-            <section className="detail-panel related-panel">
-              <h2>Related skills</h2>
-              <div className="related-skills">
-                {(isReact
-                  ? ["TypeScript", "UI/UX", "Node.js", "Tailwind CSS"]
-                  : [...course.skills, "Project work", "Teamwork"]
-                ).map((item, index) => (
-                  <span className={`related-${index % 4}`} key={item}>
-                    {item}
-                  </span>
-                ))}
-              </div>
-            </section>
-          )}
+          <section className="detail-panel related-panel">
+            <h2>Related skills</h2>
+            <div className="related-skills">
+              {(isReact
+                ? ["TypeScript", "UI/UX", "Node.js", "Tailwind CSS"]
+                : [...course.skills, "Project work", "Teamwork"]
+              ).map((item, index) => (
+                <span className={`related-${index % 4}`} key={item}>
+                  {item}
+                </span>
+              ))}
+            </div>
+          </section>
         </div>
       </div>
     </main>

@@ -1,17 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   Building2,
   Code2,
-  Database,
+  ImagePlus,
   Eye,
   EyeOff,
   LockKeyhole,
+  Layers3,
   Mail,
-  Pencil,
-  RefreshCw,
-  Sparkles,
   UsersRound,
   UserRound,
 } from "lucide-react";
@@ -25,7 +23,18 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const [institution, setInstitution] = useState("");
+  const [bio, setBio] = useState("");
+  const [skillsOffering, setSkillsOffering] = useState("");
+  const [skillsLearning, setSkillsLearning] = useState("");
+  const [avatarFile, setAvatarFile] = useState(null);
+  const [avatarPreview, setAvatarPreview] = useState("");
   const [roleChoice, setRoleChoice] = useState("learner");
+  useEffect(() => {
+    if (!avatarFile) { setAvatarPreview(""); return undefined; }
+    const url = URL.createObjectURL(avatarFile);
+    setAvatarPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [avatarFile]);
   return (
     <main className={`auth-page ${isSignup ? "signup-mode" : "login-mode"}`}>
       <button
@@ -34,7 +43,7 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
         aria-label="SkillSync home"
       >
         <span className="auth-brand-mark">
-          <RefreshCw size={22} />
+          <Layers3 size={36} strokeWidth={1.9} />
         </span>
         <strong>SkillSync</strong>
       </button>
@@ -50,8 +59,8 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
                     <Building2 size={23} />
                   </span>
                   <div>
-                    <strong>Verify with your university email</strong>
-                    <small>Only students from your campus can join.</small>
+                    <strong>Add your institution</strong>
+                    <small>Show your institution on your profile.</small>
                   </div>
                 </article>
                 <article>
@@ -60,8 +69,8 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
                     <ArrowRight size={20} />
                   </span>
                   <div>
-                    <strong>Pick what you teach and learn</strong>
-                    <small>We match you with peers who fit both ways.</small>
+                    <strong>Choose your roles and skills</strong>
+                    <small>Set learner and instructor roles and skills.</small>
                   </div>
                 </article>
                 <article>
@@ -69,8 +78,8 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
                     <UsersRound size={22} />
                   </span>
                   <div>
-                    <strong>Join a classroom</strong>
-                    <small>Meetings, materials and members in one place.</small>
+                    <strong>Share a skill post</strong>
+                    <small>Publish a post and attach supporting files.</small>
                   </div>
                 </article>
               </div>
@@ -87,35 +96,6 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
                 Swap skills with classmates across your university. One hour of
                 Python for one hour of React, no fees, just peers.
               </p>
-              <div className="auth-social-proof">
-                <article className="learner-proof">
-                  <span className="proof-avatar">RS</span>
-                  <div>
-                    <strong>Riya Sen wants to learn</strong>
-                    <small>Java Programming · 2 min ago</small>
-                    <span className="offer-tag">↔ &nbsp;Offers UI/UX</span>
-                  </div>
-                </article>
-                <article className="active-proof">
-                  <strong>ACTIVE THIS WEEK</strong>
-                  <b>1,240</b>
-                  <small>students swapping skills</small>
-                </article>
-              </div>
-              <div className="auth-topic-tags">
-                <span>
-                  <Code2 size={15} /> Python
-                </span>
-                <span>
-                  <Sparkles size={15} /> React
-                </span>
-                <span>
-                  <Database size={15} /> ML Basics
-                </span>
-                <span>
-                  <Pencil size={15} /> UI/UX
-                </span>
-              </div>
             </>
           )}
         </section>
@@ -155,6 +135,10 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
                   fullName,
                   institution,
                   roleChoice,
+                  bio,
+                  skillsOffering,
+                  skillsLearning,
+                  avatarFile,
                 });
                 if (result?.message) setMessage(result.message);
               } catch (error) {
@@ -176,7 +160,7 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
                       onChange={(event) => setFullName(event.target.value)}
                       autoComplete="name"
                       type="text"
-                      placeholder="Susmita Das"
+                      placeholder="e.g. Alex Morgan"
                       required
                     />
                   </span>
@@ -200,6 +184,32 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
                   </span>
                 </label>
               </div>
+              <label className="field-label">Skills I’m offering
+                <span className="input-wrap"><input value={skillsOffering} onChange={event => setSkillsOffering(event.target.value)} placeholder="e.g. Python, UI design" /></span>
+              </label>
+              <label className="field-label">Skills I’m learning
+                <span className="input-wrap"><input value={skillsLearning} onChange={event => setSkillsLearning(event.target.value)} placeholder="e.g. React, public speaking" /></span>
+              </label>
+              <label className="field-label">Bio
+                <textarea className="auth-bio-input" value={bio} onChange={event => setBio(event.target.value)} rows={3} maxLength={1000} placeholder="Tell the community a little about yourself" required />
+              </label>
+              <label className="field-label">Profile photo
+                <span className="signup-avatar-picker">
+                  <span className="signup-avatar-preview">{avatarPreview ? <img src={avatarPreview} alt="Profile photo preview" /> : <UserRound size={29} />}</span>
+                  <span className="signup-avatar-action"><ImagePlus size={17} />{avatarFile ? "Choose a different photo" : "Upload a profile photo"}<small>JPEG, PNG, or WebP · Up to 5 MiB</small></span>
+                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={event => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    if (!new Set(["image/jpeg", "image/png", "image/webp"]).has(file.type) || file.size > 5 * 1024 * 1024) {
+                      setMessage("Choose a JPEG, PNG, or WebP image up to 5 MiB.");
+                      event.target.value = "";
+                      return;
+                    }
+                    setMessage("");
+                    setAvatarFile(file);
+                  }} />
+                </span>
+              </label>
               </>
             )}
             <label className="field-label">
@@ -252,14 +262,7 @@ function AuthPage({ mode, onModeChange, onBack, onAuthenticate }) {
                 </button>
               </span>
             </label>
-            {isSignup ? (
-              <>
-                <label className="remember-option terms-option">
-                  <input type="checkbox" required /> I agree to the community
-                  guidelines and privacy policy
-                </label>
-              </>
-            ) : (
+            {!isSignup && (
               <label className="remember-option keep-option">
                 <input type="checkbox" defaultChecked /> Keep me logged in
               </label>

@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { CheckCircle2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import AppLayout from './layouts/AppLayout.jsx'
 import HomePage from './pages/HomePage.jsx'
 import AuthPage from './pages/AuthPage.jsx'
@@ -8,30 +7,49 @@ import MyLearningPage from './pages/MyLearningPage.jsx'
 import MyTeachingPage from './pages/MyTeachingPage.jsx'
 import RequestsPage from './pages/RequestsPage.jsx'
 import ClassroomPage from './pages/ClassroomPage.jsx'
-import NotificationsPage from './pages/NotificationsPage.jsx'
 import ProfilePage from './pages/ProfilePage.jsx'
-import SettingsPage from './pages/SettingsPage.jsx'
-import { initialRequestBuckets, initialSentRequests, notificationSeed, teachingSeed } from './data/demoData.jsx'
 import { readPageFromLocation, validPages } from './app/pageRoutes.js'
 import { supabase } from './lib/supabase.js'
 import { getUserName } from './app/userProfile.js'
 import { addProfileSkill as insertProfileSkill, createCatalogSkill, loadSkillData, removeProfileSkill as deleteProfileSkill } from './lib/skillService.js'
 
+const PROFILE_PHOTO_BUCKET = 'profile-photos'
+
+async function uploadProfilePhoto(user, file) {
+  const extension = file.name.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '') || 'img'
+  const path = `${user.id}/${crypto.randomUUID()}.${extension}`
+  const { error: uploadError } = await supabase.storage.from(PROFILE_PHOTO_BUCKET).upload(path, file, {
+    upsert: false,
+    contentType: file.type,
+  })
+  if (uploadError) throw uploadError
+  const { data: { publicUrl } } = supabase.storage.from(PROFILE_PHOTO_BUCKET).getPublicUrl(path)
+  const { data, error } = await supabase.auth.updateUser({
+    data: { ...user.user_metadata, avatar_url: publicUrl },
+  })
+  if (error) throw error
+  return data.user
+}
+
 function App() {
   const [authMode, setAuthMode] = useState(null)
-  const [classroomTab, setClassroomTab] = useState('Overview')
-  const [requestBuckets, setRequestBuckets] = useState(initialRequestBuckets)
-  const [teachingCourses, setTeachingCourses] = useState(teachingSeed)
-  const [sentCourseRequests, setSentCourseRequests] = useState(initialSentRequests)
-  const [notifications, setNotifications] = useState(notificationSeed)
-  const [notificationPreferences, setNotificationPreferences] = useState({ Requests: true, Meetings: true, Courses: false })
   const [page, setPageState] = useState(readPageFromLocation)
   const [user, setUser] = useState(null)
   const [sessionReady, setSessionReady] = useState(() => !supabase)
   const [skillData, setSkillData] = useState({ catalog: [], profileSkills: [], roles: [] })
   const [skillLoadError, setSkillLoadError] = useState('')
+<<<<<<< HEAD
   const [startCoursePost, setStartCoursePost] = useState(false)
   const [editCoursePostId, setEditCoursePostId] = useState(null)
+=======
+  const [profileData, setProfileData] = useState(null)
+  const [profileLoadError, setProfileLoadError] = useState('')
+  const [startPost, setStartPost] = useState(false)
+  const [startPostRole, setStartPostRole] = useState('')
+  const onboardingSynced = useRef(new Set())
+  const pendingSignupPhoto = useRef(null)
+  const photoUploadStarted = useRef(new Set())
+>>>>>>> 6797d9e8b9c3375c68212445b928f33ef1a76ea6
 
   useEffect(() => {
     if (!supabase) {
@@ -52,6 +70,8 @@ function App() {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       setUser(session?.user ?? null)
       setSessionReady(true)
+      setProfileData(null)
+      setProfileLoadError('')
       if (event === 'SIGNED_OUT') {
         setSkillData({ catalog: [], profileSkills: [], roles: [] })
         setSkillLoadError('')
@@ -62,6 +82,16 @@ function App() {
       subscription.unsubscribe()
     }
   }, [])
+
+  useEffect(() => {
+    if (!user?.id || !pendingSignupPhoto.current || photoUploadStarted.current.has(user.id)) return undefined
+    photoUploadStarted.current.add(user.id)
+    uploadProfilePhoto(user, pendingSignupPhoto.current)
+      .then(updatedUser => setUser(updatedUser))
+      .catch(error => console.error('Unable to upload the signup profile photo:', error.message))
+      .finally(() => { pendingSignupPhoto.current = null })
+    return undefined
+  }, [user])
 
   useEffect(() => {
     if (!user?.id) return undefined
@@ -76,16 +106,81 @@ function App() {
     return () => { alive = false }
   }, [user?.id])
 
-  const authenticate = async ({ mode, email, password, fullName, institution, roleChoice }) => {
-    if (!supabase) throw new Error('Supabase is not configured. Check VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env, then restart Vite.')
+  useEffect(() => {
+    if (!user?.id || !supabase || onboardingSynced.current.has(user.id)) return undefined
+    const metadata = user.user_metadata || {}
+    if (!metadata.role_choice && !metadata.skills_offering?.length && !metadata.skills_learning?.length) return undefined
+    let active = true
+    const syncSignupChoices = async () => {
+      try {
+        let current = await loadSkillData(user.id)
+        const wantedRoles = metadata.role_choice === 'both'
+          ? ['learner', 'instructor']
+          : metadata.role_choice ? [metadata.role_choice] : []
+        if (metadata.skills_offering?.length && !wantedRoles.includes('instructor')) wantedRoles.push('instructor')
+        if (metadata.skills_learning?.length && !wantedRoles.includes('learner')) wantedRoles.push('learner')
+        for (const role of wantedRoles) {
+          if (!current.roles.includes(role)) {
+            const { error } = await supabase.from('user_roles').insert({ user_id: user.id, role })
+            if (error && error.code !== '23505') throw error
+          }
+        }
+        current = await loadSkillData(user.id)
+        for (const [skillType, skillNames] of [
+          ['offering', metadata.skills_offering || []],
+          ['learning', metadata.skills_learning || []],
+        ]) for (const skillName of skillNames) {
+          const skill = await createCatalogSkill(skillName)
+          if (!current.profileSkills.some(item => item.skill_id === skill.skill_id && item.skill_type === skillType)) {
+            await insertProfileSkill(user.id, skill.skill_id, skillType)
+          }
+        }
+        current = await loadSkillData(user.id)
+        if (active) {
+          setSkillData(current)
+          onboardingSynced.current.add(user.id)
+        }
+      } catch (error) {
+        console.error('Unable to apply signup profile choices:', error.message)
+      }
+    }
+    syncSignupChoices()
+    return () => { active = false }
+  }, [user])
+
+  useEffect(() => {
+    if (!user?.id || !supabase) return undefined
+    let alive = true
+    supabase.from('profiles').select('user_id,full_name,institution,bio').eq('user_id', user.id).maybeSingle()
+      .then(({ data, error }) => {
+        if (!alive) return
+        if (error) setProfileLoadError(error.message)
+        else { setProfileData(data); setProfileLoadError('') }
+      })
+    return () => { alive = false }
+  }, [user?.id])
+
+  const authenticate = async ({ mode, email, password, fullName, institution, roleChoice, bio, skillsOffering, skillsLearning, avatarFile }) => {
+    if (!supabase) throw new Error('Sign-in is temporarily unavailable. Please try again later.')
+    pendingSignupPhoto.current = mode === 'signup' ? avatarFile || null : null
     const response = mode === 'signup'
       ? await supabase.auth.signUp({
           email,
           password,
-          options: { data: { full_name: fullName, institution, role_choice: roleChoice } },
+          options: { data: {
+            full_name: fullName,
+            institution,
+            role_choice: roleChoice,
+            bio,
+            skills_offering: [...new Map(skillsOffering.split(',').map(skill => skill.trim()).filter(Boolean).map(skill => [skill.toLocaleLowerCase(), skill])).values()],
+            skills_learning: [...new Map(skillsLearning.split(',').map(skill => skill.trim()).filter(Boolean).map(skill => [skill.toLocaleLowerCase(), skill])).values()],
+          } },
         })
       : await supabase.auth.signInWithPassword({ email, password })
-    if (response.error) throw response.error
+    if (response.error) {
+      pendingSignupPhoto.current = null
+      throw response.error
+    }
     if (mode === 'signup' && !response.data.session) {
       return { message: 'Check your email for a confirmation link to finish creating your account.' }
     }
@@ -106,17 +201,16 @@ function App() {
     if (!supabase || !user) throw new Error('You must be signed in to update your profile.')
     const { error: profileError } = await supabase.from('profiles').update({
       full_name: profile.name,
-      institution: profile.university,
+      institution: profile.institution,
       bio: profile.bio,
     }).eq('user_id', user.id)
     if (profileError) throw profileError
+    setProfileData({ user_id: user.id, full_name: profile.name, institution: profile.institution, bio: profile.bio })
     const { data, error } = await supabase.auth.updateUser({
       data: {
         ...user.user_metadata,
         full_name: profile.name,
-        institution: profile.university,
-        university: profile.university,
-        program: profile.program,
+        institution: profile.institution,
         bio: profile.bio,
       },
     })
@@ -166,7 +260,7 @@ function App() {
       throw new Error("You can't remove this role while you have existing posts using it.")
     }
     if (error) throw error
-    if (!data) throw new Error('No role was removed. Rerun the updated role SQL migration in Supabase, then try again.')
+    if (!data) throw new Error('No role was removed. Please try again later.')
     setSkillData(current => ({ ...current, roles: current.roles.filter(item => item !== role) }))
   }
 
@@ -177,32 +271,6 @@ function App() {
     if (window.location.hash !== (nextPage === 'home' ? '' : `#${nextPage}`)) window.history.pushState({ page: nextPage }, '', nextUrl)
   }
 
-  const updateRequest = (request, accepted) => {
-    setRequestBuckets(current => ({
-      received: current.received.filter(item => item.id !== request.id),
-      accepted: accepted ? [request, ...current.accepted] : current.accepted,
-      declined: accepted ? current.declined : [request, ...current.declined],
-    }))
-    setTeachingCourses(current => current.map(course => course.title !== request.course ? course : {
-      ...course,
-      pending: Math.max(0, course.pending - 1),
-      learners: course.learners + (accepted ? 1 : 0),
-      requests: course.requests.filter(item => item.id !== request.id),
-    }))
-    setNotifications(current => current.map(item => item.requestId === request.id ? { ...item, unread: false } : item))
-  }
-
-  const acceptNotifiedRequest = requestId => {
-    const request = requestBuckets.received.find(item => item.id === requestId)
-    if (request) updateRequest(request, true)
-  }
-
-  const sendCourseRequest = course => {
-    if (sentCourseRequests.some(request => request.title === course.title)) return
-    setSentCourseRequests(current => [{ title: course.title, teacher: course.teacher, meta: 'sent just now', status: 'Pending', tone: course.tone, icon: course.icon }, ...current])
-    setNotifications(current => [{ id: Date.now(), group: 'Today', type: 'Requests', icon: CheckCircle2, message: <>Your request for <strong>{course.title}</strong> was sent.</>, time: 'Just now', unread: true, tone: 'mint' }, ...current])
-  }
-
   useEffect(() => {
     const handleHistoryNavigation = () => setPageState(readPageFromLocation())
     window.addEventListener('popstate', handleHistoryNavigation)
@@ -210,26 +278,36 @@ function App() {
   }, [])
   useEffect(() => { window.scrollTo(0, 0) }, [page, authMode])
 
+  const openOfferForm = () => {
+    setStartPost(true)
+    setStartPostRole('instructor')
+    setPage('discover')
+  }
+
   if (authMode) return <AuthPage mode={authMode} onModeChange={setAuthMode} onBack={() => setAuthMode(null)} onAuthenticate={authenticate} />
-  if (page === 'home') return <HomePage onAuth={setAuthMode} onExplore={() => setPage('discover')} onOffer={() => setPage('teaching')} onClassroom={() => { setClassroomTab('Meetings'); setPage('classroom') }} />
+  if (page === 'home') return <HomePage onAuth={setAuthMode} onExplore={() => setPage('discover')} onOffer={openOfferForm} onClassroom={() => setPage('classroom')} />
 
   const pageContent = page === 'discover'
+<<<<<<< HEAD
     ? <DiscoverPage user={user} sessionReady={sessionReady} startCoursePost={startCoursePost} editPostId={editCoursePostId} onComposerOpened={() => { setStartCoursePost(false); setEditCoursePostId(null) }} onLogin={() => setAuthMode('login')} onSignup={() => setAuthMode('signup')} userName={getUserName(user)} skillCatalog={skillData.catalog} profileSkills={skillData.profileSkills} skillRoles={skillData.roles} skillLoadError={skillLoadError} onCreateSkill={createProfileSkill} onAddSkill={(skillId, role) => changeProfileSkill(skillId, role, 'add')} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onOffer={() => setPage('teaching')} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} onRequest={sendCourseRequest} requestedCourseTitles={sentCourseRequests.map(request => request.title)} />
     : page === 'learning'
       ? <MyLearningPage userName={getUserName(user)} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onDiscover={() => setPage('discover')} onOffer={() => setPage('teaching')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} onClassroom={() => setPage('classroom')} />
       : page === 'teaching'
         ? <MyTeachingPage user={user} userName={getUserName(user)} onProfile={() => setPage('profile')} onCreateCoursePost={() => { setStartCoursePost(true); setPage('discover') }} onEditCoursePost={postId => { setEditCoursePostId(postId); setPage('discover') }} onBack={() => setPage('home')} onDiscover={() => setPage('discover')} onLearning={() => setPage('learning')} onOffer={() => setPage('teaching')} onRequests={() => setPage('requests')} onUpdateRequest={updateRequest} courses={teachingCourses} setCourses={setTeachingCourses} />
+=======
+    ? <DiscoverPage user={user} sessionReady={sessionReady} startPost={startPost} startPostRole={startPostRole} onComposerOpened={() => { setStartPost(false); setStartPostRole('') }} onLogin={() => setAuthMode('login')} onSignup={() => setAuthMode('signup')} userName={getUserName(user)} skillCatalog={skillData.catalog} profileSkills={skillData.profileSkills} skillRoles={skillData.roles} skillLoadError={skillLoadError} onCreateSkill={createProfileSkill} onAddSkill={(skillId, role) => changeProfileSkill(skillId, role, 'add')} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onOffer={openOfferForm} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} />
+    : page === 'learning'
+      ? <MyLearningPage userName={getUserName(user)} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onDiscover={() => setPage('discover')} onOffer={() => setPage('teaching')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} onClassroom={() => setPage('classroom')} />
+      : page === 'teaching'
+        ? <MyTeachingPage user={user} userName={getUserName(user)} onProfile={() => setPage('profile')} onCreatePost={openOfferForm} onBack={() => setPage('home')} onDiscover={() => setPage('discover')} onLearning={() => setPage('learning')} onOffer={openOfferForm} onRequests={() => setPage('requests')} />
+>>>>>>> 6797d9e8b9c3375c68212445b928f33ef1a76ea6
         : page === 'requests'
-          ? <RequestsPage userName={getUserName(user)} onHome={() => setPage('home')} onDiscover={() => setPage('discover')} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onNotifications={() => setPage('notifications')} onProfile={() => setPage('profile')} onOffer={() => setPage('teaching')} sentRequests={sentCourseRequests} requestBuckets={requestBuckets} onUpdateRequest={updateRequest} />
+          ? <RequestsPage userName={getUserName(user)} onHome={() => setPage('home')} onDiscover={() => setPage('discover')} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onProfile={() => setPage('profile')} onOffer={openOfferForm} />
           : page === 'classroom'
-            ? <ClassroomPage onBack={() => setPage('learning')} initialTab={classroomTab} />
-            : page === 'notifications'
-              ? <NotificationsPage onBack={() => setPage('requests')} onAcceptRequest={acceptNotifiedRequest} notifications={notifications} setNotifications={setNotifications} preferences={notificationPreferences} setPreferences={setNotificationPreferences} />
-              : page === 'profile'
-                ? <ProfilePage user={user} skillCatalog={skillData.catalog} profileSkills={skillData.profileSkills} skillRoles={skillData.roles} skillLoadError={skillLoadError} onChangeSkill={changeProfileSkill} onCreateSkill={createProfileSkill} onAddRole={addProfileRole} onRemoveRole={removeProfileRole} onSaveProfile={saveUserProfile} onBack={() => setPage('home')} onOffer={() => setPage('teaching')} />
-                : <SettingsPage preferences={notificationPreferences} setPreferences={setNotificationPreferences} />
+            ? <ClassroomPage onBack={() => setPage('learning')} />
+            : <ProfilePage user={user} profileData={profileData} profileLoadError={profileLoadError} skillCatalog={skillData.catalog} profileSkills={skillData.profileSkills} skillRoles={skillData.roles} skillLoadError={skillLoadError} onChangeSkill={changeProfileSkill} onCreateSkill={createProfileSkill} onAddRole={addProfileRole} onRemoveRole={removeProfileRole} onSaveProfile={saveUserProfile} onBack={() => setPage('home')} onOffer={openOfferForm} onRequests={() => setPage('requests')} />
 
-  return <AppLayout page={page} user={user} onLogout={logout} onNavigate={destination => { if (destination === 'classroom') setClassroomTab('Overview'); setPage(destination) }}>{pageContent}</AppLayout>
+  return <AppLayout page={page} user={user} onLogout={logout} onNavigate={setPage}>{pageContent}</AppLayout>
 }
 
 export default App
