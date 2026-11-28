@@ -468,7 +468,7 @@ function CourseDetails({
   const postNote = course.own ? "You can't request to join your own course."
     : !user ? "Sign in with a learner account to send a request."
     : !canRequest ? "Add the learner role in your profile to request to join courses."
-    : joinStatus === "pending" ? "Waiting for the instructor. A request expires after 3 minutes."
+    : joinStatus === "pending" ? "Waiting for the instructor. A request expires after 10 days."
     : joinStatus === "accepted" ? "The instructor accepted your request. You're a member of this classroom."
     : joinStatus === "rejected" ? "The instructor declined your last request. You can send a new one."
     : joinStatus === "expired" ? "Your last request expired. You can send a new one."
