@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   Award,
   BookOpen,
   CheckCircle2,
+  Archive,
+  Clock,
   Code2,
   Database,
+  Globe,
   Layers3,
   Pencil,
   Plus,
@@ -18,8 +21,44 @@ import {
   UsersRound,
 } from "lucide-react";
 import { courses, categories } from "../data/demoData.jsx";
+import { getCourseTopic } from "../app/courseTopics.js";
+import { getMyRequestForPost, sendJoinRequest } from "../app/interestRequests.js";
 import { getUserInitials } from "../app/userProfile.js";
 import DiscoverPosts from "../components/DiscoverPosts.jsx";
+
+const POST_TONES = ["violet", "mint", "blue", "gold", "coral"];
+
+function postToCourse(post, index, profiles, user, userName) {
+  const own = post.user_id === user?.id;
+  const author = profiles[post.user_id];
+  const teacher = author?.full_name || (own ? userName : "SkillSync member");
+  const learnPoints = (post.what_you_will_learn || "")
+    .split(/\r?\n/)
+    .map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
+    .filter(Boolean);
+  const topic = getCourseTopic(post.course_title);
+  return {
+    postId: post.post_id,
+    isPost: true,
+    own,
+    title: post.course_title || "Untitled course",
+    category: topic.label,
+    group: topic.group,
+    skills: [],
+    description: post.description || "",
+    teacher,
+    initials: getUserInitials(teacher),
+    institution: author?.institution || "",
+    learners: 0,
+    rating: null,
+    icon: BookOpen,
+    tone: POST_TONES[index % POST_TONES.length],
+    duration: post.duration,
+    prerequisite: post.prerequisite,
+    language: post.language,
+    learnPoints,
+  };
+}
 
 function DiscoverPage({
   user,
@@ -56,6 +95,11 @@ function DiscoverPage({
   const [skillMessage, setSkillMessage] = useState("");
   const [addingSkill, setAddingSkill] = useState(false);
   const searchRef = useRef(null);
+  const postActionsRef = useRef(null);
+  const [community, setCommunity] = useState({ posts: [], profiles: {} });
+  const [postStatus, setPostStatus] = useState({ notice: "", error: "" });
+  const handlePostsChange = useCallback(data => setCommunity(data), []);
+  const handlePostStatus = useCallback(data => setPostStatus(data), []);
   useEffect(() => {
     const focusSearch = (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
@@ -80,6 +124,16 @@ function DiscoverPage({
       searchText.includes(query.toLowerCase())
     );
   });
+  const communityCourses = [...community.posts]
+    .filter(post => post.status === "published" && post.posting_role === "instructor")
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .map((post, index) => postToCourse(post, index, community.profiles, user, userName))
+    .filter(course => {
+      if (category !== "All" && course.group !== category) return false;
+      const text = `${course.title} ${course.category} ${course.description} ${course.teacher} ${course.institution} ${course.learnPoints.join(" ")}`.toLowerCase();
+      if (skill && !text.includes(skill.toLowerCase())) return false;
+      return text.includes(query.toLowerCase());
+    });
   const availableSkills = skillCatalog.map(item => item.skill_name);
   const activeSkillRole = skillRoles.includes(skillRole) ? skillRole : skillRoles[0] || "learner";
   const selectedSkillIds = new Set(profileSkills.filter(item => item.skill_type === (activeSkillRole === "instructor" ? "offering" : "learning")).map(item => item.skill_id));
@@ -128,6 +182,8 @@ function DiscoverPage({
         onBack={() => setSelectedCourse(null)}
         onRequest={onRequest}
         alreadyRequested={requestedCourseTitles?.includes(selectedCourse.title)}
+        user={user}
+        canRequest={skillRoles.includes("learner")}
       />
     );
 
@@ -251,12 +307,44 @@ function DiscoverPage({
             {!skillLoadError && skillCatalog.length === 0 && <p>No skills are available in the catalogue yet.</p>}
           </form>
         )}
+        {postStatus.notice && <p className="posts-notice" role="status">{postStatus.notice}</p>}
+        {postStatus.error && <p className="posts-error" role="alert">{postStatus.error}</p>}
         <div className="discover-grid">
+          {communityCourses.map(course => {
+            const Icon = course.icon;
+            return (
+              <article className={`course-card tone-${course.tone}`} key={course.postId}>
+                <div className="course-topline">
+                  <span className="course-icon"><Icon size={19} /></span>
+                  <span className="course-category">{course.category}</span>
+                </div>
+                <h2>{course.title}</h2>
+                <p className="course-description">{course.description}</p>
+                <div className="course-teacher">
+                  <span className="teacher-avatar">{course.initials}</span>
+                  <span>{course.teacher}</span>
+                  {course.own && (
+                    <button className="card-archive" onClick={() => postActionsRef.current?.archive({ post_id: course.postId })}>
+                      <Archive size={13} /> Archive
+                    </button>
+                  )}
+                </div>
+                <div className="course-meta post-meta">
+                  <span><Clock size={14} />{course.duration || "Flexible"}</span>
+                  <span><Globe size={14} />{course.language || "—"}</span>
+                </div>
+                <button className="view-course" onClick={() => setSelectedCourse(course)}>
+                  View Course
+                  <ArrowRight size={16} />
+                </button>
+              </article>
+            );
+          })}
           {filtered.map((course) => {
             const Icon = course.icon;
             return (
               <article
-                className={`course-card tone-${course.tone} ${course.featured ? "featured-course" : ""}`}
+                className={`course-card tone-${course.tone}`}
                 key={course.title}
               >
                 <div className="course-topline">
@@ -265,12 +353,6 @@ function DiscoverPage({
                   </span>
                   <span className="course-category">{course.category}</span>
                 </div>
-                {course.featured && (
-                  <div className="course-tags">
-                    <span>Featured</span>
-                    <span>Web Development</span>
-                  </div>
-                )}
                 <h2>{course.title}</h2>
                 <p className="course-description">{course.description}</p>
                 <div className="course-teacher">
@@ -297,7 +379,7 @@ function DiscoverPage({
               </article>
             );
           })}
-          {!filtered.length && (
+          {!filtered.length && !communityCourses.length && (
             <div className="empty-courses">
               <Search size={24} />
               <h2>No courses found</h2>
@@ -326,7 +408,7 @@ function DiscoverPage({
           </article>
         </div>
       </section>
-      <DiscoverPosts user={user} sessionReady={sessionReady} startPost={startPost} startPostRole={startPostRole} onComposerOpened={onComposerOpened} onLogin={onLogin} onSignup={onSignup} />
+      <DiscoverPosts showList={false} actionsRef={postActionsRef} onPostsChange={handlePostsChange} onStatusChange={handlePostStatus} user={user} sessionReady={sessionReady} startPost={startPost} startPostRole={startPostRole} onComposerOpened={onComposerOpened} onLogin={onLogin} onSignup={onSignup} />
     </main>
   )
 }
@@ -336,10 +418,66 @@ function CourseDetails({
   onBack,
   onRequest,
   alreadyRequested = false,
+  user,
+  canRequest = false,
 }) {
   const [requested, setRequested] = useState(alreadyRequested);
-  const isReact = course.title.includes("React");
-  const learningPoints = isReact
+  const [joinStatus, setJoinStatus] = useState(null);
+  const [joinMessage, setJoinMessage] = useState("");
+  const [joinError, setJoinError] = useState("");
+  const [sending, setSending] = useState(false);
+
+  // For real course posts, look up whether this learner already sent a request.
+  useEffect(() => {
+    if (!course.isPost || !user) return;
+    let cancelled = false;
+    getMyRequestForPost(course.postId, user.id)
+      .then(request => {
+        if (cancelled || !request) return;
+        const lapsed = request.status === "pending" && new Date(request.expires_at) <= new Date();
+        setJoinStatus(lapsed ? "expired" : request.status);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [course.isPost, course.postId, user]);
+
+  const sendPostRequest = async () => {
+    setSending(true);
+    setJoinError("");
+    try {
+      await sendJoinRequest(course.postId, joinMessage.trim());
+      setJoinStatus("pending");
+      setJoinMessage("");
+    } catch (error) {
+      setJoinError(error.message || "Couldn't send the request.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const postBlocked = course.isPost && (course.own || !user || !canRequest || joinStatus === "pending" || joinStatus === "accepted");
+  const postButtonLabel = course.own
+    ? "This is your course"
+    : !user ? "Sign in to request"
+    : !canRequest ? "Learner role needed"
+    : joinStatus === "pending" ? "Request sent"
+    : joinStatus === "accepted" ? "You're in this course"
+    : joinStatus === "rejected" || joinStatus === "expired" ? "Request again"
+    : sending ? "Sending…"
+    : "Request to Join";
+  const postNote = course.own ? "You can't request to join your own course."
+    : !user ? "Sign in with a learner account to send a request."
+    : !canRequest ? "Add the learner role in your profile to request to join courses."
+    : joinStatus === "pending" ? "Waiting for the instructor. A request expires after 3 minutes."
+    : joinStatus === "accepted" ? "The instructor accepted your request. You're a member of this classroom."
+    : joinStatus === "rejected" ? "The instructor declined your last request. You can send a new one."
+    : joinStatus === "expired" ? "Your last request expired. You can send a new one."
+    : "The instructor answers from their Requests page.";
+  const isReact = !course.isPost && course.title.includes("React");
+  const ratingLabel = course.rating ?? "New";
+  const learningPoints = course.isPost && course.learnPoints?.length
+    ? course.learnPoints
+    : isReact
     ? [
         "Components, props and state with modern hooks",
         "Fetching data from REST APIs and handling loading states",
@@ -366,7 +504,7 @@ function CourseDetails({
               <span key={skillName}>{skillName}</span>
             ))}
             <span>{isReact ? "REST APIs" : course.category}</span>
-            <span>Intermediate</span>
+            {!course.isPost && <span>Intermediate</span>}
           </div>
           <h1>{course.title}</h1>
           <p className="detail-description">
@@ -381,7 +519,7 @@ function CourseDetails({
               <small>
                 {isReact
                   ? "CSE, 4th year · Frontend intern at Pathao"
-                  : "CSE student · SkillSync instructor"}
+                  : course.institution || "CSE student · SkillSync instructor"}
               </small>
             </span>
           </div>
@@ -389,7 +527,7 @@ function CourseDetails({
         <aside className="detail-join-panel">
           <div className="detail-metrics">
             <div className="detail-metric rating">
-              <strong>{course.rating}</strong>
+              <strong>{ratingLabel}</strong>
               <span>
                 <Star size={15} fill="currentColor" />{" "}
                 {isReact ? "86 ratings" : "student rating"}
@@ -409,22 +547,49 @@ function CourseDetails({
               <small>On completing 80% + final project</small>
             </span>
           </div>
-          <button
-            className={`request-join ${requested ? "requested" : ""}`}
-            disabled={requested}
-            onClick={() => {
-              onRequest?.(course);
-              setRequested(true);
-            }}
-          >
-            {requested ? "Request sent" : "Request to Join"}
-            <ArrowRight size={20} />
-          </button>
-          <p className="reply-note">
-            {requested
-              ? "Your request is listed under Requests for this session."
-              : "Instructor usually replies within a day"}
-          </p>
+          {course.isPost ? (
+            <>
+              {!postBlocked && (
+                <textarea
+                  className="request-join-msg"
+                  rows={2}
+                  maxLength={500}
+                  placeholder="Add a short message for the instructor (optional)"
+                  value={joinMessage}
+                  onChange={(event) => setJoinMessage(event.target.value)}
+                />
+              )}
+              <button
+                className={`request-join ${postBlocked ? "requested" : ""}`}
+                disabled={postBlocked || sending}
+                onClick={sendPostRequest}
+              >
+                {postButtonLabel}
+                <ArrowRight size={20} />
+              </button>
+              {joinError && <p className="request-join-error" role="alert">{joinError}</p>}
+              <p className="reply-note">{postNote}</p>
+            </>
+          ) : (
+            <>
+              <button
+                className={`request-join ${requested ? "requested" : ""}`}
+                disabled={requested}
+                onClick={() => {
+                  onRequest?.(course);
+                  setRequested(true);
+                }}
+              >
+                {requested ? "Request sent" : "Request to Join"}
+                <ArrowRight size={20} />
+              </button>
+              <p className="reply-note">
+                {requested
+                  ? "Your request is listed under Requests for this session."
+                  : "Instructor usually replies within a day"}
+              </p>
+            </>
+          )}
         </aside>
       </section>
       <div className="detail-grid">
@@ -444,23 +609,27 @@ function CourseDetails({
           <dl>
             <div>
               <dt>Duration</dt>
-              <dd>{isReact ? "6 weeks" : "4 weeks"}</dd>
+              <dd>{course.isPost ? course.duration : isReact ? "6 weeks" : "4 weeks"}</dd>
             </div>
-            <div>
-              <dt>Sessions</dt>
-              <dd>Thu &amp; Sat, live</dd>
-            </div>
+            {!course.isPost && (
+              <div>
+                <dt>Sessions</dt>
+                <dd>Thu &amp; Sat, live</dd>
+              </div>
+            )}
             <div>
               <dt>Prerequisite</dt>
-              <dd>{isReact ? "HTML, CSS, JS" : "Basic computer skills"}</dd>
+              <dd>{course.isPost ? course.prerequisite : isReact ? "HTML, CSS, JS" : "Basic computer skills"}</dd>
             </div>
-            <div>
-              <dt>Seats left</dt>
-              <dd className="seats-left">{isReact ? "7" : "12"} of 30</dd>
-            </div>
+            {!course.isPost && (
+              <div>
+                <dt>Seats left</dt>
+                <dd className="seats-left">{isReact ? "7" : "12"} of 30</dd>
+              </div>
+            )}
             <div>
               <dt>Language</dt>
-              <dd>English, Bangla</dd>
+              <dd>{course.isPost ? course.language : "English, Bangla"}</dd>
             </div>
           </dl>
         </section>
@@ -478,11 +647,11 @@ function CourseDetails({
                 <BookOpen size={16} /> 4 courses
               </span>
               <span>
-                <Star size={17} fill="currentColor" /> {course.rating} avg
+                <Star size={17} fill="currentColor" /> {course.isPost ? "New" : `${course.rating} avg`}
               </span>
             </div>
           </section>
-          <section className="detail-panel related-panel">
+          {!course.isPost && <section className="detail-panel related-panel">
             <h2>Related skills</h2>
             <div className="related-skills">
               {(isReact
@@ -494,7 +663,7 @@ function CourseDetails({
                 </span>
               ))}
             </div>
-          </section>
+          </section>}
         </div>
       </div>
     </main>

@@ -849,3 +849,26 @@ img,video,canvas { max-width: 100%; }
 .signup-avatar-action { display: grid; grid-template-columns: 18px 1fr; align-items: center; gap: 4px 8px; font-size: 14px; }
 .signup-avatar-action small { grid-column: 2; color: #9693ad; font-size: 11px; font-weight: 400; }
 .profile-photo img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.course-meta.post-meta span:last-child { color: #999fb1; font-weight: 400; }
+.course-card .view-course + .view-course { margin-top: 8px; background: rgba(255,255,255,.05); }
+.course-meta.post-meta span:last-child { color: #999fb1; font-weight: 400; }
+
+/* Uniform Discover cards */
+.discover-grid { grid-auto-rows: 1fr; }
+.discover-grid .course-card { display: flex; flex-direction: column; min-height: 286px; padding: 26px; }
+.discover-grid .course-card h2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.discover-grid .course-description { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; }
+.discover-grid .course-teacher { margin-top: auto; padding-top: 14px; }
+.card-archive { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border: 1px solid rgba(255,255,255,.1); border-radius: 8px; background: rgba(255,255,255,.05); color: #c9cddb; font: inherit; font-size: 10px; cursor: pointer; }
+.card-archive:hover { background: rgba(255,255,255,.12); }
+
+/* Request to join */
+.request-countdown { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; color: #f1d779; }
+.request-error { margin: 14px 0 0; padding: 11px 14px; border: 1px solid rgba(241,130,130,.3); border-radius: 12px; background: rgba(241,130,130,.08); color: #f3b0b0; font-size: 12px; }
+.sent-empty { margin: 0; color: #9da2b3; font-size: 12px; }
+.sent-status.pending { color: #f1d779; }
+.sent-status.accepted { color: #a4e7b1; }
+.sent-status.rejected { color: #e3a69d; }
+.sent-status.expired { color: #9da2b3; }
+.request-join-error { margin: 10px 0 0; color: #f3b0b0; font-size: 12px; line-height: 1.4; }
+.request-join-msg { width: 100%; box-sizing: border-box; margin: 0 0 10px; padding: 10px 12px; resize: vertical; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; background: rgba(255,255,255,.05); color: inherit; font: inherit; font-size: 12px; }
