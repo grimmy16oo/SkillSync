@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { courses, categories } from "../data/demoData.jsx";
 import { getCourseTopic } from "../app/courseTopics.js";
+import { readCourseIdFromLocation } from "../app/pageRoutes.js";
 import { getMyRequestForPost, sendJoinRequest } from "../app/interestRequests.js";
 import { getUserInitials } from "../app/userProfile.js";
 import DiscoverPosts from "../components/DiscoverPosts.jsx";
@@ -60,6 +61,9 @@ function postToCourse(post, index, profiles, user, userName) {
   };
 }
 
+const courseSlug = title => String(title).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+const courseKey = course => course.postId || courseSlug(course.title);
+
 function DiscoverPage({
   user,
   sessionReady,
@@ -87,7 +91,7 @@ function DiscoverPage({
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [skill, setSkill] = useState("");
-  const [selectedCourse, setSelectedCourse] = useState(null);
+  const [courseId, setCourseId] = useState(readCourseIdFromLocation);
   const [addSkillOpen, setAddSkillOpen] = useState(false);
   const [newSkillId, setNewSkillId] = useState("");
   const [newSkillName, setNewSkillName] = useState("");
@@ -110,9 +114,6 @@ function DiscoverPage({
     window.addEventListener("keydown", focusSearch);
     return () => window.removeEventListener("keydown", focusSearch);
   }, []);
-  useEffect(() => {
-    if (selectedCourse) window.scrollTo(0, 0);
-  }, [selectedCourse]);
   const filtered = courses.filter((course) => {
     const matchesCategory = category === "All" || course.category === category;
     const matchesSkill = !skill || course.skills.includes(skill);
@@ -124,16 +125,52 @@ function DiscoverPage({
       searchText.includes(query.toLowerCase())
     );
   });
-  const communityCourses = [...community.posts]
+  const allCommunityCourses = [...community.posts]
     .filter(post => post.status === "published" && post.posting_role === "instructor")
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-    .map((post, index) => postToCourse(post, index, community.profiles, user, userName))
+    .map((post, index) => postToCourse(post, index, community.profiles, user, userName));
+  const communityCourses = allCommunityCourses
     .filter(course => {
       if (category !== "All" && course.group !== category) return false;
       const text = `${course.title} ${course.category} ${course.description} ${course.teacher} ${course.institution} ${course.learnPoints.join(" ")}`.toLowerCase();
       if (skill && !text.includes(skill.toLowerCase())) return false;
       return text.includes(query.toLowerCase());
     });
+  // The open course lives in the address bar: #discover/<id>
+  const selectedCourse = courseId
+    ? [...courses, ...allCommunityCourses].find(course => courseKey(course) === courseId) || null
+    : null;
+  useEffect(() => {
+    const syncFromAddress = () => setCourseId(readCourseIdFromLocation());
+    window.addEventListener("popstate", syncFromAddress);
+    return () => window.removeEventListener("popstate", syncFromAddress);
+  }, []);
+  useEffect(() => {
+    if (selectedCourse) window.scrollTo(0, 0);
+  }, [selectedCourse]);
+  useEffect(() => {
+    // An id that still matches no course after the posts had time to load
+    // (old link, archived post) goes back to the plain list.
+    if (!courseId || selectedCourse) return;
+    const timer = setTimeout(() => {
+      window.history.replaceState({ page: "discover" }, "", "#discover");
+      setCourseId("");
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [courseId, selectedCourse]);
+  const openCourse = course => {
+    const id = courseKey(course);
+    window.history.pushState({ page: "discover", course: id }, "", `#discover/${encodeURIComponent(id)}`);
+    setCourseId(id);
+  };
+  const closeCourse = () => {
+    if (window.history.state?.course) {
+      window.history.back();
+    } else {
+      window.history.replaceState({ page: "discover" }, "", "#discover");
+      setCourseId("");
+    }
+  };
   const availableSkills = skillCatalog.map(item => item.skill_name);
   const activeSkillRole = skillRoles.includes(skillRole) ? skillRole : skillRoles[0] || "learner";
   const selectedSkillIds = new Set(profileSkills.filter(item => item.skill_type === (activeSkillRole === "instructor" ? "offering" : "learning")).map(item => item.skill_id));
@@ -179,7 +216,7 @@ function DiscoverPage({
     return (
       <CourseDetails
         course={selectedCourse}
-        onBack={() => setSelectedCourse(null)}
+        onBack={closeCourse}
         onRequest={onRequest}
         alreadyRequested={requestedCourseTitles?.includes(selectedCourse.title)}
         user={user}
@@ -333,7 +370,7 @@ function DiscoverPage({
                   <span><Clock size={14} />{course.duration || "Flexible"}</span>
                   <span><Globe size={14} />{course.language || "—"}</span>
                 </div>
-                <button className="view-course" onClick={() => setSelectedCourse(course)}>
+                <button className="view-course" onClick={() => openCourse(course)}>
                   View Course
                   <ArrowRight size={16} />
                 </button>
@@ -371,7 +408,7 @@ function DiscoverPage({
                 </div>
                 <button
                   className="view-course"
-                  onClick={() => setSelectedCourse(course)}
+                  onClick={() => openCourse(course)}
                 >
                   View Course
                   <ArrowRight size={16} />

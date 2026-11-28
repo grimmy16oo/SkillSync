@@ -264,7 +264,10 @@ function App() {
     const nextPage = validPages.includes(destination) ? destination : 'home'
     setPageState(nextPage)
     const nextUrl = nextPage === 'home' ? `${window.location.pathname}${window.location.search}` : `#${nextPage}`
-    if (window.location.hash !== (nextPage === 'home' ? '' : `#${nextPage}`)) window.history.pushState({ page: nextPage }, '', nextUrl)
+    if (window.location.hash !== (nextPage === 'home' ? '' : `#${nextPage}`)) {
+  window.history.pushState({ page: nextPage }, '', nextUrl)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
   }
 
   useEffect(() => {
