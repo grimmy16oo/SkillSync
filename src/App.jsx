@@ -276,6 +276,14 @@ function App() {
     return () => window.removeEventListener('popstate', handleHistoryNavigation)
   }, [])
   useEffect(() => { window.scrollTo(0, 0) }, [page, authMode])
+    // The profile belongs to a signed-in user. Without one (signed out, or after logging out
+  // and pressing Back) go to the home page and replace the history entry so Back can't return here.
+  useEffect(() => {
+    if (page === 'profile' && sessionReady && !user) {
+      window.history.replaceState({ page: 'home' }, '', `${window.location.pathname}${window.location.search}`)
+      setPageState('home')
+    }
+  }, [page, sessionReady, user])
 
   const sendCourseRequest = course => {
     setSentCourseRequests(current => current.some(request => request.title === course.title) ? current : [
@@ -291,6 +299,9 @@ function App() {
   }
 
   if (authMode) return <AuthPage mode={authMode} onModeChange={setAuthMode} onBack={() => setAuthMode(null)} onAuthenticate={authenticate} />
+    if (page === 'profile' && (!sessionReady || !user)) {
+    return <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: '#9da2b3', fontSize: 14 }}>Loading your profile…</main>
+  }
   if (page === 'home') return <HomePage onAuth={setAuthMode} onExplore={() => setPage('discover')} onOffer={openOfferForm} onClassroom={() => setPage('classroom')} />
 
   const pageContent = page === 'discover'

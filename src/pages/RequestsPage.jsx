@@ -105,7 +105,7 @@ function RequestsPage({ onDiscover, onLearning, onTeaching, onProfile, onOffer, 
       <header className="discover-top request-topnav">
         <nav className="discover-nav" aria-label="Main navigation">
           <button onClick={onDiscover}>Discover</button><button onClick={onLearning}>My Learning</button><button onClick={onTeaching}>My Teaching</button>
-          <a className="current" href="#requests-title" aria-current="page">Requests</a>
+          <a className="current" href="#requests-title" onClick={(event) => event.preventDefault()} aria-current="page">Requests</a>
         </nav>
         <div className="discover-nav-actions"><button className="offer-top" onClick={onOffer}><Plus size={17} /> Offer a Skill</button><button className="nav-avatar" aria-label="Open profile" onClick={onProfile}>{getUserInitials(userName)}</button></div>
       </header>
