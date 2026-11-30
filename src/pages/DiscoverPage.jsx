@@ -26,6 +26,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import { getMyRequestForPost, sendJoinRequest } from "../app/interestRequests.js";
 import { getUserInitials } from "../app/userProfile.js";
 import DiscoverPosts from "../components/DiscoverPosts.jsx";
+import { fetchRatingSummary } from "../app/coursePosts.js";
 
 const POST_TONES = ["violet", "mint", "blue", "gold", "coral"];
 
@@ -459,6 +460,17 @@ function CourseDetails({
   const [joinMessage, setJoinMessage] = useState("");
   const [joinError, setJoinError] = useState("");
   const [sending, setSending] = useState(false);
+  const [ratingSummary, setRatingSummary] = useState(null);
+
+  // Real posts: average of every learner's course rating (and the instructor's overall average).
+  useEffect(() => {
+    if (!course.isPost) return;
+    let cancelled = false;
+    fetchRatingSummary(course.postId)
+      .then(summary => { if (!cancelled) setRatingSummary(summary); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [course.isPost, course.postId]);
 
   // For real course posts, look up whether this learner already sent a request.
   useEffect(() => {
@@ -507,7 +519,17 @@ function CourseDetails({
     : joinStatus === "expired" ? "Your last request expired. You can send a new one."
     : "The instructor answers from their Requests page.";
   const isReact = !course.isPost && course.title.includes("React");
-  const ratingLabel = course.rating ?? "New";
+  const courseCount = ratingSummary?.courseCount || 0;
+  const instructorCount = ratingSummary?.instructorCount || 0;
+  const ratingLabel = course.isPost
+    ? (courseCount ? ratingSummary.courseAvg.toFixed(1) : "New")
+    : (course.rating ?? "New");
+  const ratingCaption = isReact ? "86 ratings"
+    : course.isPost && courseCount ? `${courseCount} ${courseCount === 1 ? "rating" : "ratings"}`
+    : "student rating";
+  const instructorRatingLabel = course.isPost
+    ? (instructorCount ? `${ratingSummary.instructorAvg.toFixed(1)} avg · ${instructorCount} ${instructorCount === 1 ? "rating" : "ratings"}` : "No instructor ratings yet")
+    : `${course.rating} `;
   const learningPoints = course.isPost && course.learnPoints?.length
     ? course.learnPoints
     : isReact
@@ -563,7 +585,7 @@ function CourseDetails({
               <strong>{ratingLabel}</strong>
               <span>
                 <Star size={15} fill="currentColor" />{" "}
-                {isReact ? "86 ratings" : "student rating"}
+                {ratingCaption}
               </span>
             </div>
             <div className="detail-metric learners">
@@ -680,7 +702,7 @@ function CourseDetails({
                 <BookOpen size={16} /> 4 courses
               </span>
               <span>
-                <Star size={17} fill="currentColor" /> {course.isPost ? "New" : `${course.rating} avg`}
+                <Star size={17} fill="currentColor" /> {instructorRatingLabel}
               </span>
             </div>
           </section>

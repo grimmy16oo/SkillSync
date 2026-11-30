@@ -91,3 +91,16 @@ export function loadFailedPost() {
 export function clearFailedPost() {
   try { window.localStorage.removeItem(FAILED_KEY); } catch { /* ignore */ }
 }
+
+/** Average course rating for a post, plus the instructor's average across all their courses. */
+export async function fetchRatingSummary(postId) {
+  const { data, error } = await supabase.rpc("get_post_rating_summary", { p_post_id: postId });
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  return {
+    courseAvg: row?.course_avg == null ? null : Number(row.course_avg),
+    courseCount: row?.course_count || 0,
+    instructorAvg: row?.instructor_avg == null ? null : Number(row.instructor_avg),
+    instructorCount: row?.instructor_count || 0,
+  };
+}

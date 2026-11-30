@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Clock, Globe, GraduationCap, Pencil, Plus, Trash2, UsersRound, X } from 'lucide-react'
+import { Clock, Globe, GraduationCap, Pencil, Plus, Star, Trash2, UsersRound, X } from 'lucide-react'
 import { getUserInitials } from '../app/userProfile.js'
 import { supabase } from '../lib/supabase.js'
 import { listMyClassrooms } from '../app/classrooms.js'
+import { fetchRatingSummary } from '../app/coursePosts.js'
 
 const BUCKET = 'post-attachments'
 const TONES = ['coral', 'mint', 'lavender']
@@ -65,8 +66,9 @@ function EditPostModal({ post, onClose, onSaved }) {
   )
 }
 
-function PostCard({ post, index, onEdit, onDelete, onPublish, onArchive, onOpenClassroom, classrooms, busy }) {
+function PostCard({ post, index, onEdit, onDelete, onPublish, onArchive, onOpenClassroom, classrooms, ratings, busy }) {
   const classroom = classrooms[post.post_id]
+  const rating = ratings[post.post_id]
   const published = post.status === 'published'
   const draft = post.status === 'draft'
   return (
@@ -83,6 +85,7 @@ function PostCard({ post, index, onEdit, onDelete, onPublish, onArchive, onOpenC
         {post.duration && <span><Clock size={17} /> {post.duration}</span>}
         {post.language && <span><Globe size={17} /> {post.language}</span>}
         {classroom && <span><UsersRound size={17} /> {classroom.learnerCount} {classroom.learnerCount === 1 ? 'learner' : 'learners'}</span>}
+        {published && <span><Star size={17} fill="currentColor" /> {rating?.courseCount ? `${rating.courseAvg.toFixed(1)} · ${rating.courseCount} ${rating.courseCount === 1 ? 'rating' : 'ratings'}` : 'New'}</span>}
         {post.created_at && <span>{new Date(post.created_at).toLocaleDateString()}</span>}
       </div>
       <div className="teaching-course-actions">
@@ -111,6 +114,7 @@ function MyTeachingPage({ onDiscover, onLearning, onOffer, onRequests, userName,
   const navigate = useNavigate()
   const [posts, setPosts] = useState([])
   const [classrooms, setClassrooms] = useState({})
+  const [ratings, setRatings] = useState({})
   const [loadedUserId, setLoadedUserId] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -126,6 +130,10 @@ function MyTeachingPage({ onDiscover, onLearning, onOffer, onRequests, userName,
     if (queryError) setError(`Your instructor posts could not be loaded: ${queryError.message}`)
     else { setError(''); setPosts(data || []) }
     setLoadedUserId(user.id)
+    // Average course rating for each published post (same database function the details page uses).
+    const publishedIds = (data || []).filter(post => post.status === 'published').map(post => post.post_id)
+    const summaries = await Promise.all(publishedIds.map(id => fetchRatingSummary(id).then(summary => [id, summary]).catch(() => null)))
+    setRatings(Object.fromEntries(summaries.filter(Boolean)))
     // Classrooms are created when requests are accepted; link each course to its classroom (if any).
     try {
       const rooms = await listMyClassrooms(user.id)
@@ -181,7 +189,7 @@ function MyTeachingPage({ onDiscover, onLearning, onOffer, onRequests, userName,
   const published = posts.filter(post => post.status === 'published')
   const drafts = posts.filter(post => post.status === 'draft')
   const archived = posts.filter(post => post.status === 'archived')
-  const actions = { onEdit: setEditing, onDelete: deletePost, onPublish: publishPost, onArchive: archivePost, onOpenClassroom: room => navigate(`/classroom/${room.postId}`), classrooms, busy }
+  const actions = { onEdit: setEditing, onDelete: deletePost, onPublish: publishPost, onArchive: archivePost, onOpenClassroom: room => navigate(`/classroom/${room.postId}`), classrooms, ratings, busy }
 
   return (
     <main className="teaching-page">
