@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { courses, categories } from "../data/demoData.jsx";
 import { getCourseTopic } from "../app/courseTopics.js";
-import { readCourseIdFromLocation } from "../app/pageRoutes.js";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { getMyRequestForPost, sendJoinRequest } from "../app/interestRequests.js";
 import { getUserInitials } from "../app/userProfile.js";
 import DiscoverPosts from "../components/DiscoverPosts.jsx";
@@ -91,7 +91,9 @@ function DiscoverPage({
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [skill, setSkill] = useState("");
-  const [courseId, setCourseId] = useState(readCourseIdFromLocation);
+  const { courseId = "" } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [addSkillOpen, setAddSkillOpen] = useState(false);
   const [newSkillId, setNewSkillId] = useState("");
   const [newSkillName, setNewSkillName] = useState("");
@@ -137,14 +139,9 @@ function DiscoverPage({
       return text.includes(query.toLowerCase());
     });
   // The open course lives in the address bar: #discover/<id>
-  const selectedCourse = courseId
+  const selectedCourse = courseId && user
     ? [...courses, ...allCommunityCourses].find(course => courseKey(course) === courseId) || null
     : null;
-  useEffect(() => {
-    const syncFromAddress = () => setCourseId(readCourseIdFromLocation());
-    window.addEventListener("popstate", syncFromAddress);
-    return () => window.removeEventListener("popstate", syncFromAddress);
-  }, []);
   useEffect(() => {
     if (selectedCourse) window.scrollTo(0, 0);
   }, [selectedCourse]);
@@ -152,24 +149,23 @@ function DiscoverPage({
     // An id that still matches no course after the posts had time to load
     // (old link, archived post) goes back to the plain list.
     if (!courseId || selectedCourse) return;
-    const timer = setTimeout(() => {
-      window.history.replaceState({ page: "discover" }, "", "#discover");
-      setCourseId("");
-    }, 4000);
+    const timer = setTimeout(() => navigate("/discover", { replace: true }), 4000);
     return () => clearTimeout(timer);
-  }, [courseId, selectedCourse]);
+  }, [courseId, selectedCourse, navigate]);
+  // Logged-out visitors can browse the list, but opening a course sends them to log in first.
+  useEffect(() => {
+    if (!sessionReady || user || !courseId) return;
+    navigate("/discover", { replace: true });
+    onLogin?.(`/discover/${encodeURIComponent(courseId)}`);
+  }, [sessionReady, user, courseId, navigate, onLogin]);
   const openCourse = course => {
-    const id = courseKey(course);
-    window.history.pushState({ page: "discover", course: id }, "", `#discover/${encodeURIComponent(id)}`);
-    setCourseId(id);
+    const path = `/discover/${encodeURIComponent(courseKey(course))}`;
+    if (!user) { onLogin?.(path); return; }
+    navigate(path, { state: { fromList: true } });
   };
   const closeCourse = () => {
-    if (window.history.state?.course) {
-      window.history.back();
-    } else {
-      window.history.replaceState({ page: "discover" }, "", "#discover");
-      setCourseId("");
-    }
+    if (location.state?.fromList) navigate(-1);
+    else navigate("/discover", { replace: true });
   };
   const availableSkills = skillCatalog.map(item => item.skill_name);
   const activeSkillRole = skillRoles.includes(skillRole) ? skillRole : skillRoles[0] || "learner";

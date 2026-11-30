@@ -4,6 +4,8 @@ import { supabase } from "../lib/supabase.js";
 
 const BUCKET = "post-attachments";
 const PENDING_KEY = "skillsync-pending-post-attachments";
+// Columns a logged-out visitor may read (matches the grants in 20261129_public_discover.sql).
+const PUBLIC_POST_COLUMNS = "post_id,user_id,posting_role,status,course_title,description,what_you_will_learn,duration,prerequisite,language,created_at";
 
 function getPendingUploads() {
   try { return JSON.parse(window.localStorage.getItem(PENDING_KEY) || "[]"); }
@@ -50,7 +52,28 @@ function DiscoverPosts({ actionsRef, onPostsChange, onStatusChange, user, sessio
   const [saving, setSaving] = useState(false);
 
   const loadPosts = useCallback(async () => {
-    if (!user || !supabase) return;
+    if (!supabase) return;
+    if (!user) {
+      // Logged-out visitors see published instructor offers only (public columns, no attachments).
+      const { data, error: publicError } = await supabase.from("posts").select(PUBLIC_POST_COLUMNS)
+        .eq("status", "published").eq("posting_role", "instructor")
+        .order("created_at", { ascending: false });
+      if (publicError) {
+        setError(`Couldn't load courses: ${publicError.message}`);
+        setLoading(false);
+        return;
+      }
+      const publicPosts = data || [];
+      const authorIds = [...new Set(publicPosts.map(post => post.user_id))];
+      const { data: authors } = authorIds.length
+        ? await supabase.from("profiles").select("user_id,full_name,institution").in("user_id", authorIds)
+        : { data: [] };
+      setRoles([]); setAttachments([]); setPosts(publicPosts);
+      setProfiles(Object.fromEntries((authors || []).map(profile => [profile.user_id, profile])));
+      setError("");
+      setLoading(false);
+      return;
+    }
     const postsQuery = supabase.from("posts").select("*")
       .or(`status.eq.published,user_id.eq.${user.id}`)
       .order("created_at", { ascending: false });
@@ -85,7 +108,7 @@ function DiscoverPosts({ actionsRef, onPostsChange, onStatusChange, user, sessio
   }, [user]);
 
   useEffect(() => {
-    if (!sessionReady || !user) return undefined;
+    if (!sessionReady) return undefined;
     let active = true;
     Promise.resolve().then(() => active && loadPosts());
     return () => { active = false; };

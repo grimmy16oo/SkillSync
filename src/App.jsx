@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import AppLayout from './layouts/AppLayout.jsx'
 import HomePage from './pages/HomePage.jsx'
 import AuthPage from './pages/AuthPage.jsx'
@@ -8,7 +9,7 @@ import MyTeachingPage from './pages/MyTeachingPage.jsx'
 import RequestsPage from './pages/RequestsPage.jsx'
 import ClassroomPage from './pages/ClassroomPage.jsx'
 import ProfilePage from './pages/ProfilePage.jsx'
-import { readPageFromLocation, validPages } from './app/pageRoutes.js'
+import { pagePath } from './app/pageRoutes.js'
 import { supabase } from './lib/supabase.js'
 import { getUserName } from './app/userProfile.js'
 import { addProfileSkill as insertProfileSkill, createCatalogSkill, loadSkillData, removeProfileSkill as deleteProfileSkill } from './lib/skillService.js'
@@ -31,9 +32,31 @@ async function uploadProfilePhoto(user, file) {
   return data.user
 }
 
+// Pages a logged-out visitor can't open. Discover and Home stay public.
+const protectedPages = ['learning', 'teaching', 'requests', 'classroom', 'profile']
+
+// Logged-out visitors who reach a protected URL are sent to /login,
+// and come back to that page after they sign in.
+function RequireAuth({ user, ready, children }) {
+  const { pathname } = useLocation()
+  if (!ready) {
+    return <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: '#9da2b3', fontSize: 14 }}>Loading…</main>
+  }
+  return user ? children : <Navigate to="/login" replace state={{ from: pathname }} />
+}
+
 function App() {
-  const [authMode, setAuthMode] = useState(null)
-  const [page, setPageState] = useState(readPageFromLocation)
+  const navigate = useNavigate()
+  const location = useLocation()
+  const { pathname } = location
+  const page = pathname.split('/')[1] || 'home'
+  // The login and signup screens are real pages: /#/login and /#/signup.
+  const authMode = page === 'login' || page === 'signup' ? page : null
+  const setAuthMode = mode => {
+    if (mode) navigate(`/${mode}`, { replace: authMode !== null, state: authMode ? location.state : undefined })
+    else if (window.history.state?.idx > 0) navigate(-1)
+    else navigate('/', { replace: true })
+  }
   const [user, setUser] = useState(null)
   const [sessionReady, setSessionReady] = useState(() => !supabase)
   const [skillData, setSkillData] = useState({ catalog: [], profileSkills: [], roles: [] })
@@ -46,6 +69,18 @@ function App() {
   const onboardingSynced = useRef(new Set())
   const pendingSignupPhoto = useRef(null)
   const photoUploadStarted = useRef(new Set())
+
+  // Opens the login page and remembers where the visitor was trying to go.
+  const requestLogin = path => {
+    navigate('/login', { state: typeof path === 'string' ? { from: path } : undefined })
+  }
+  const setPage = destination => {
+    if (sessionReady && !user && protectedPages.includes(destination)) {
+      requestLogin(pagePath(destination))
+      return
+    }
+    navigate(pagePath(destination))
+  }
 
   useEffect(() => {
     if (!supabase) {
@@ -180,17 +215,16 @@ function App() {
     if (mode === 'signup' && !response.data.session) {
       return { message: 'Check your email for a confirmation link to finish creating your account.' }
     }
-    setAuthMode(null)
-    setPage('discover')
+    navigate(location.state?.from || '/discover', { replace: true })
     return null
   }
 
   const logout = async () => {
     if (!supabase) return
+    // Leave protected pages first, so the sign-out doesn't pop up the login screen.
+    navigate('/')
     const { error } = await supabase.auth.signOut()
     if (error) console.error('Unable to sign out:', error.message)
-    setAuthMode(null)
-    setPage('home')
   }
 
   const saveUserProfile = async profile => {
@@ -260,30 +294,7 @@ function App() {
     setSkillData(current => ({ ...current, roles: current.roles.filter(item => item !== role) }))
   }
 
-  const setPage = destination => {
-    const nextPage = validPages.includes(destination) ? destination : 'home'
-    setPageState(nextPage)
-    const nextUrl = nextPage === 'home' ? `${window.location.pathname}${window.location.search}` : `#${nextPage}`
-    if (window.location.hash !== (nextPage === 'home' ? '' : `#${nextPage}`)) {
-  window.history.pushState({ page: nextPage }, '', nextUrl)
-  window.dispatchEvent(new PopStateEvent('popstate'))
-}
-  }
-
-  useEffect(() => {
-    const handleHistoryNavigation = () => setPageState(readPageFromLocation())
-    window.addEventListener('popstate', handleHistoryNavigation)
-    return () => window.removeEventListener('popstate', handleHistoryNavigation)
-  }, [])
-  useEffect(() => { window.scrollTo(0, 0) }, [page, authMode])
-    // The profile belongs to a signed-in user. Without one (signed out, or after logging out
-  // and pressing Back) go to the home page and replace the history entry so Back can't return here.
-  useEffect(() => {
-    if (page === 'profile' && sessionReady && !user) {
-      window.history.replaceState({ page: 'home' }, '', `${window.location.pathname}${window.location.search}`)
-      setPageState('home')
-    }
-  }, [page, sessionReady, user])
+  useEffect(() => { window.scrollTo(0, 0) }, [pathname, authMode])
 
   const sendCourseRequest = course => {
     setSentCourseRequests(current => current.some(request => request.title === course.title) ? current : [
@@ -298,25 +309,48 @@ function App() {
     setPage('discover')
   }
 
-  if (authMode) return <AuthPage mode={authMode} onModeChange={setAuthMode} onBack={() => setAuthMode(null)} onAuthenticate={authenticate} />
-    if (page === 'profile' && (!sessionReady || !user)) {
-    return <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: '#9da2b3', fontSize: 14 }}>Loading your profile…</main>
+  if (authMode) {
+    // Already signed in: skip the login page.
+    if (sessionReady && user) return <Navigate to={location.state?.from || '/discover'} replace />
+    return <AuthPage mode={authMode} onModeChange={setAuthMode} onBack={() => setAuthMode(null)} onAuthenticate={authenticate} />
   }
-  if (page === 'home') return <HomePage onAuth={setAuthMode} onExplore={() => setPage('discover')} onOffer={openOfferForm} onClassroom={() => setPage('classroom')} />
 
-  const pageContent = page === 'discover'
-    ? <DiscoverPage user={user} sessionReady={sessionReady} startPost={startPost} startPostRole={startPostRole} onComposerOpened={() => { setStartPost(false); setStartPostRole('') }} onLogin={() => setAuthMode('login')} onSignup={() => setAuthMode('signup')} userName={getUserName(user)} skillCatalog={skillData.catalog} profileSkills={skillData.profileSkills} skillRoles={skillData.roles} skillLoadError={skillLoadError} onCreateSkill={createProfileSkill} onAddSkill={(skillId, role) => changeProfileSkill(skillId, role, 'add')} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onOffer={openOfferForm} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} onRequest={sendCourseRequest} requestedCourseTitles={sentCourseRequests.map(request => request.title)} />
-    : page === 'learning'
-      ? <MyLearningPage userName={getUserName(user)} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onDiscover={() => setPage('discover')} onOffer={() => setPage('teaching')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} onClassroom={() => setPage('classroom')} />
-      : page === 'teaching'
-        ? <MyTeachingPage user={user} userName={getUserName(user)} onProfile={() => setPage('profile')} onCreatePost={openOfferForm} onBack={() => setPage('home')} onDiscover={() => setPage('discover')} onLearning={() => setPage('learning')} onOffer={openOfferForm} onRequests={() => setPage('requests')} />
-        : page === 'requests'
-          ? <RequestsPage userName={getUserName(user)} sentRequests={sentCourseRequests} onHome={() => setPage('home')} onDiscover={() => setPage('discover')} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onProfile={() => setPage('profile')} onOffer={openOfferForm} />
-          : page === 'classroom'
-            ? <ClassroomPage onBack={() => setPage('learning')} />
-            : <ProfilePage user={user} profileData={profileData} profileLoadError={profileLoadError} skillCatalog={skillData.catalog} profileSkills={skillData.profileSkills} skillRoles={skillData.roles} skillLoadError={skillLoadError} onChangeSkill={changeProfileSkill} onCreateSkill={createProfileSkill} onAddRole={addProfileRole} onRemoveRole={removeProfileRole} onSaveProfile={saveUserProfile} onBack={() => setPage('home')} onOffer={openOfferForm} onRequests={() => setPage('requests')} />
+  const shell = content => (
+    <AppLayout page={page} user={user} onLogout={logout} onNavigate={setPage}>{content}</AppLayout>
+  )
 
-  return <AppLayout page={page} user={user} onLogout={logout} onNavigate={setPage}>{pageContent}</AppLayout>
+  return (
+    <Routes>
+      <Route path="/" element={<HomePage onAuth={setAuthMode} onExplore={() => setPage('discover')} onOffer={openOfferForm} onClassroom={() => setPage('classroom')} />} />
+      <Route path="/discover/:courseId?" element={shell(<DiscoverPage user={user} sessionReady={sessionReady} startPost={startPost} startPostRole={startPostRole} onComposerOpened={() => { setStartPost(false); setStartPostRole('') }} onLogin={requestLogin} onSignup={() => setAuthMode('signup')} userName={getUserName(user)} skillCatalog={skillData.catalog} profileSkills={skillData.profileSkills} skillRoles={skillData.roles} skillLoadError={skillLoadError} onCreateSkill={createProfileSkill} onAddSkill={(skillId, role) => changeProfileSkill(skillId, role, 'add')} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onOffer={openOfferForm} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} onRequest={sendCourseRequest} requestedCourseTitles={sentCourseRequests.map(request => request.title)} />)} />
+      <Route path="/learning" element={
+        <RequireAuth user={user} ready={sessionReady}>
+          {shell(<MyLearningPage user={user} userName={getUserName(user)} onProfile={() => setPage('profile')} onBack={() => setPage('home')} onDiscover={() => setPage('discover')} onOffer={() => setPage('teaching')} onTeaching={() => setPage('teaching')} onRequests={() => setPage('requests')} onClassroom={() => setPage('classroom')} />)}
+        </RequireAuth>
+      } />
+      <Route path="/teaching" element={
+        <RequireAuth user={user} ready={sessionReady}>
+          {shell(<MyTeachingPage user={user} userName={getUserName(user)} onProfile={() => setPage('profile')} onCreatePost={openOfferForm} onBack={() => setPage('home')} onDiscover={() => setPage('discover')} onLearning={() => setPage('learning')} onOffer={openOfferForm} onRequests={() => setPage('requests')} />)}
+        </RequireAuth>
+      } />
+      <Route path="/requests" element={
+        <RequireAuth user={user} ready={sessionReady}>
+          {shell(<RequestsPage userName={getUserName(user)} sentRequests={sentCourseRequests} onHome={() => setPage('home')} onDiscover={() => setPage('discover')} onLearning={() => setPage('learning')} onTeaching={() => setPage('teaching')} onProfile={() => setPage('profile')} onOffer={openOfferForm} />)}
+        </RequireAuth>
+      } />
+      <Route path="/classroom/:postId?" element={
+        <RequireAuth user={user} ready={sessionReady}>
+          {shell(<ClassroomPage user={user} />)}
+        </RequireAuth>
+      } />
+      <Route path="/profile" element={
+        <RequireAuth user={user} ready={sessionReady}>
+          {shell(<ProfilePage user={user} profileData={profileData} profileLoadError={profileLoadError} skillCatalog={skillData.catalog} profileSkills={skillData.profileSkills} skillRoles={skillData.roles} skillLoadError={skillLoadError} onChangeSkill={changeProfileSkill} onCreateSkill={createProfileSkill} onAddRole={addProfileRole} onRemoveRole={removeProfileRole} onSaveProfile={saveUserProfile} onBack={() => setPage('home')} onOffer={openOfferForm} onRequests={() => setPage('requests')} />)}
+        </RequireAuth>
+      } />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  )
 }
 
 export default App
